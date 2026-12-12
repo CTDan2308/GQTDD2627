@@ -26,4 +26,5 @@
 
 | Mốc thời gian | Người sửa (Distributor) | Nội dung sửa |
 |---|---|---|
+| 2026-12-12 23:29 (UTC+7) | ngoctram-lab (Antigravity) | Xây dựng ứng dụng web POS & điều phối giao nhận (`index.html`, `styles.css`, `js/*`, `README.md`): giữ role `Trực đơn`, bỏ phương thức tiền mặt (chỉ thu qua VietQR), bỏ hoàn toàn role `Pha chế`, đẩy đơn giao hàng mới trực tiếp từ `Trực đơn` sang `Giao hàng (Shipper)`, tinh chỉnh giao diện theo `/unslop` và push lên `main`. |
 | 2026-12-12 22:00 (UTC+7) | CTDan2308 (Antigravity) | Khởi tạo repo local, tạo `context.md` với Rule 1 (ghi nhận mốc thời gian, tên người sửa và nhắc lại lượt sửa cuối cùng ở mỗi phiên mới) và push lên `origin/main`. |
