@@ -6,8 +6,9 @@ window.AppViews.Reports = (function () {
   function exportOrdersCsv(orders, label) {
     var utils = window.AppUtils;
     var state = window.AppStore.getState();
-    var rows = [['Mã đơn', 'Ngày', 'Giờ', 'Khách hàng', 'SĐT', 'Loại đơn', 'Địa chỉ', 'Trạng thái', 'Thanh toán', 'Đã thu', 'Phí ship', 'Giảm giá', 'Tổng tiền', 'Người KPI', 'Shipper']];
+    var rows = [['Mã đơn', 'Ngày', 'Giờ', 'Khách hàng', 'SĐT', 'Loại đơn', 'Địa chỉ', 'Trạng thái', 'Thanh toán', 'Đã thu', 'Phí ship', 'Giảm giá', 'Tổng tiền', 'Người tạo', 'Người KPI', 'Shipper']];
     orders.forEach(function (o) {
+      var creator = state.staff.find(function (s) { return s.id === o.createdBy; });
       var kpi = state.staff.find(function (s) { return s.id === o.kpiStaffId; });
       var sp = state.staff.find(function (s) { return s.id === o.shipperId; });
       var sub = utils.calcOrderSubtotal(o);
@@ -26,6 +27,7 @@ window.AppViews.Reports = (function () {
         o.shipFee || 0,
         disc,
         utils.calcOrderTotal(o),
+        creator ? creator.name : '',
         kpi ? kpi.name : '',
         sp ? sp.name : ''
       ]);

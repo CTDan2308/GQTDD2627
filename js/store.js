@@ -144,6 +144,39 @@ window.AppStore = (function () {
     return 'off';
   }
 
+  function getActiveShiftStaff(dateIso, shiftId) {
+    var date = dateIso || window.AppUtils.todayIso();
+    var shiftObj = shiftId
+      ? state.shifts.find(function (s) { return s.id === shiftId; }) || getActiveShift()
+      : getActiveShift();
+    var dayMap = (state.schedule && state.schedule[date]) || {};
+    var slot = dayMap[shiftObj.id] || {};
+
+    var seen = {};
+    var entries = [];
+    ['truc_don', 'truong_ca', 'shipper'].forEach(function (roleKey) {
+      (slot[roleKey] || []).forEach(function (uid) {
+        if (seen[uid]) return;
+        var st = state.staff.find(function (s) {
+          return s.id === uid && s.active;
+        });
+        if (st) {
+          seen[uid] = true;
+          entries.push({ staff: st, role: roleKey });
+        }
+      });
+    });
+
+    if (entries.length) {
+      return { shift: shiftObj, hasSchedule: true, entries: entries };
+    }
+
+    var fallback = state.staff
+      .filter(function (s) { return s.active; })
+      .map(function (s) { return { staff: s, role: 'off' }; });
+    return { shift: shiftObj, hasSchedule: false, entries: fallback };
+  }
+
   function login(username, pin) {
     var cleanUser = String(username || '').trim().toLowerCase();
     var found = state.staff.find(function (s) {
@@ -207,7 +240,24 @@ window.AppStore = (function () {
 
   function createOrder(payload) {
     var user = getCurrentUser();
-    var actorName = user ? user.name : 'Hệ thống';
+    var shiftInfo = getActiveShiftStaff();
+    var creatorStaff = null;
+    if (payload.createdBy) {
+      creatorStaff = state.staff.find(function (s) {
+        return s.id === payload.createdBy && s.active;
+      }) || null;
+    }
+    if (!creatorStaff) {
+      if (user && shiftInfo.entries.some(function (e) { return e.staff.id === user.id; })) {
+        creatorStaff = user;
+      } else if (shiftInfo.entries.length) {
+        creatorStaff = shiftInfo.entries[0].staff;
+      } else {
+        creatorStaff = user;
+      }
+    }
+    var createdById = creatorStaff ? creatorStaff.id : '';
+    var actorName = creatorStaff ? creatorStaff.name : (user ? user.name : 'Hệ thống');
     var orderId = 'ĐH' + state.nextOrderNum;
     state.nextOrderNum += 1;
 
@@ -235,8 +285,8 @@ window.AppStore = (function () {
       status: initialStatus,
       paymentMethod: 'vietqr',
       isPaid: Boolean(payload.isPaid),
-      createdBy: user ? user.id : '',
-      kpiStaffId: payload.kpiStaffId || (user ? user.id : ''),
+      createdBy: createdById,
+      kpiStaffId: payload.kpiStaffId || (user ? user.id : createdById),
       shipperId: '',
       discountType: payload.discountType || 'amount',
       discountValue: Number(payload.discountValue) || 0,
@@ -269,7 +319,8 @@ window.AppStore = (function () {
         : initialStatus === 'scheduled'
           ? 'lưu vào Đặt trước (' + newOrder.scheduledTime + ')'
           : 'chờ khách nhận tại quầy';
-    commit(actorName, 'Tạo đơn ' + orderId + ' (' + destText + ', VietQR)');
+    var onBehalf = user && creatorStaff && user.id !== creatorStaff.id ? ' · nhập bởi ' + user.name : '';
+    commit(actorName, 'Tạo đơn ' + orderId + ' (' + destText + ', VietQR)' + onBehalf);
     if (session.soundOn) window.AppUtils.playBeep();
     return newOrder;
   }
@@ -300,7 +351,11 @@ window.AppStore = (function () {
       order.isPaid = extra.isPaid;
     }
     var label = window.AppUtils.statusMeta(nextStatus).label;
-    commit(actorName, 'Cập nhật ' + orderId + ' -> ' + label);
+    var paySuffix = '';
+    if (nextStatus === 'completed' && extra && extra.isPaid !== undefined) {
+      paySuffix = extra.isPaid ? ' (Đã thu tiền)' : ' (Chưa thu tiền)';
+    }
+    commit(actorName, 'Cập nhật ' + orderId + ' -> ' + label + paySuffix);
   }
 
   function updateOrderDetails(orderId, patch) {
@@ -338,6 +393,7 @@ window.AppStore = (function () {
     isAdminView: isAdminView,
     getActiveShift: getActiveShift,
     getUserShiftRole: getUserShiftRole,
+    getActiveShiftStaff: getActiveShiftStaff,
     login: login,
     logout: logout,
     setTab: setTab,

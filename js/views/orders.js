@@ -4,6 +4,7 @@ window.AppViews.Orders = (function () {
   var draft = {
     customerName: '',
     customerPhone: '',
+    createdBy: '',
     kpiStaffId: '',
     kpiSearch: '',
     orderType: 'ship',
@@ -18,6 +19,7 @@ window.AppViews.Orders = (function () {
     items: []
   };
 
+  var lastUserId = null;
   var catalogSearch = '';
   var activeCategory = 'all';
   var queueTab = 'active';
@@ -29,6 +31,30 @@ window.AppViews.Orders = (function () {
   function ensureDraftDefaults() {
     var user = window.AppStore.getCurrentUser();
     var state = window.AppStore.getState();
+    var shiftInfo = window.AppStore.getActiveShiftStaff();
+
+    if (user && user.id !== lastUserId) {
+      lastUserId = user.id;
+      draft.createdBy = '';
+      draft.kpiStaffId = user.id;
+    }
+
+    var creatorValid = shiftInfo.entries.some(function (e) {
+      return e.staff.id === draft.createdBy;
+    });
+    if (!creatorValid) {
+      var userInShift = user && shiftInfo.entries.some(function (e) {
+        return e.staff.id === user.id;
+      });
+      if (userInShift) {
+        draft.createdBy = user.id;
+      } else if (shiftInfo.entries.length) {
+        draft.createdBy = shiftInfo.entries[0].staff.id;
+      } else {
+        draft.createdBy = user ? user.id : '';
+      }
+    }
+
     if (!draft.kpiStaffId && user) {
       draft.kpiStaffId = user.id;
     }
@@ -86,6 +112,7 @@ window.AppViews.Orders = (function () {
     draft = {
       customerName: '',
       customerPhone: '',
+      createdBy: '',
       kpiStaffId: user ? user.id : '',
       kpiSearch: '',
       orderType: 'ship',
@@ -99,6 +126,7 @@ window.AppViews.Orders = (function () {
       note: '',
       items: []
     };
+    ensureDraftDefaults();
   }
 
   function submitOrder() {
@@ -135,6 +163,9 @@ window.AppViews.Orders = (function () {
     var meta = utils.statusMeta(o.status);
     var total = utils.calcOrderTotal(o);
 
+    var creatorStaff = state.staff.find(function (s) {
+      return s.id === o.createdBy;
+    });
     var kpiStaff = state.staff.find(function (s) {
       return s.id === o.kpiStaffId;
     });
@@ -190,6 +221,7 @@ window.AppViews.Orders = (function () {
       '<button type="button" class="badge ' + (o.isPaid ? 'badge-green' : 'badge-amber') + '" data-toggle-paid="' + esc(o.id) + '">' +
       (o.isPaid ? 'Đã thu VietQR' : 'Chưa thu · bấm để xác nhận') +
       '</button>' +
+      (creatorStaff ? '<span class="muted" style="font-size:12px">Tạo: ' + esc(utils.shortName(creatorStaff.name)) + '</span>' : '') +
       (kpiStaff ? '<span class="muted" style="font-size:12px">KPI: ' + esc(utils.shortName(kpiStaff.name)) + '</span>' : '') +
       (shipperStaff ? '<span class="muted" style="font-size:12px">Ship: ' + esc(utils.shortName(shipperStaff.name)) + '</span>' : '') +
       '</div>' +
@@ -223,6 +255,25 @@ window.AppViews.Orders = (function () {
     });
     if (!o) return '';
 
+    var shiftInfo = window.AppStore.getActiveShiftStaff();
+    var editCreatorOpts = shiftInfo.entries.slice();
+    if (o.createdBy && !editCreatorOpts.some(function (e) { return e.staff.id === o.createdBy; })) {
+      var origCreator = state.staff.find(function (s) { return s.id === o.createdBy; });
+      if (origCreator) {
+        editCreatorOpts.unshift({ staff: origCreator, role: window.AppStore.getUserShiftRole(origCreator.id) });
+      }
+    }
+    var editCreatorHtml = editCreatorOpts
+      .map(function (e) {
+        var tag = e.role === 'off' ? (e.staff.isAdmin ? 'Admin' : 'Ngoài ca') : window.AppUtils.roleLabel(e.role);
+        return (
+          '<option value="' + esc(e.staff.id) + '"' + (o.createdBy === e.staff.id ? ' selected' : '') + '>' +
+          esc(e.staff.name) + ' (' + esc(tag) + ')' +
+          '</option>'
+        );
+      })
+      .join('');
+
     return (
       '<div class="modal-backdrop" id="edit-order-modal">' +
       '<div class="modal-card">' +
@@ -235,6 +286,7 @@ window.AppViews.Orders = (function () {
       '<div class="field"><label class="field-label">Khách hàng</label><input id="ed-name" class="input" value="' + esc(o.customerName) + '" /></div>' +
       '<div class="field"><label class="field-label">SĐT</label><input id="ed-phone" class="input" value="' + esc(o.customerPhone) + '" /></div>' +
       '</div>' +
+      '<div class="field"><label class="field-label" for="ed-creator">Người tạo (trực ca)</label><select id="ed-creator" class="select">' + editCreatorHtml + '</select></div>' +
       '<div class="field"><label class="field-label">Địa chỉ giao</label><input id="ed-addr" class="input" value="' + esc(o.address) + '" /></div>' +
       '<div class="grid-2">' +
       '<div class="field"><label class="field-label">Phí ship (đ)</label><input id="ed-ship" type="number" min="0" step="1000" class="input" value="' + Number(o.shipFee || 0) + '" /></div>' +
@@ -265,6 +317,21 @@ window.AppViews.Orders = (function () {
     var totalQty = draft.items.reduce(function (s, it) {
       return s + it.qty;
     }, 0);
+
+    var shiftInfo = window.AppStore.getActiveShiftStaff();
+    var creatorOptions = shiftInfo.entries
+      .map(function (e) {
+        var tag = e.role === 'off' ? (e.staff.isAdmin ? 'Admin' : 'Ngoài ca') : utils.roleLabel(e.role);
+        return (
+          '<option value="' + esc(e.staff.id) + '"' + (draft.createdBy === e.staff.id ? ' selected' : '') + '>' +
+          esc(e.staff.name) + ' (' + esc(tag) + ')' +
+          '</option>'
+        );
+      })
+      .join('');
+    var creatorLabel = shiftInfo.hasSchedule
+      ? 'Người tạo · Trực ' + shiftInfo.shift.name
+      : 'Người tạo · Chưa có lịch ' + shiftInfo.shift.name;
 
     var filteredStaff = state.staff.filter(function (s) {
       if (!s.active) return false;
@@ -383,7 +450,13 @@ window.AppViews.Orders = (function () {
 
     var listSource = queueTab === 'scheduled' ? scheduledOrders : activeOrders;
     var filteredQueue = listSource.filter(function (o) {
-      if (queueTab === 'active' && queueFilter !== 'all' && o.status !== queueFilter) return false;
+      if (queueTab === 'active' && queueFilter !== 'all') {
+        if (queueFilter === 'delivering') {
+          if (o.status !== 'delivering' && o.status !== 'picked_up') return false;
+        } else if (o.status !== queueFilter) {
+          return false;
+        }
+      }
       if (queueSearch.trim()) {
         var q = queueSearch.toLowerCase();
         var hay = (o.id + ' ' + o.customerName + ' ' + o.customerPhone + ' ' + o.address).toLowerCase();
@@ -420,7 +493,10 @@ window.AppViews.Orders = (function () {
       '<div class="field"><label class="field-label" for="ord-phone">SĐT</label><input id="ord-phone" class="input" placeholder="09xx xxx xxx" value="' + esc(draft.customerPhone) + '" /></div>' +
       '</div>' +
       '<div class="grid-2">' +
-      '<div class="field"><label class="field-label">Người tạo</label><input class="input" value="' + esc(user ? user.name : '') + '" disabled /></div>' +
+      '<div class="field">' +
+      '<label class="field-label" for="ord-creator">' + esc(creatorLabel) + '</label>' +
+      '<select id="ord-creator" class="select select-sm">' + creatorOptions + '</select>' +
+      '</div>' +
       '<div class="field">' +
       '<label class="field-label" for="ord-kpi-search">Người nhận KPI</label>' +
       '<div style="display:flex;gap:6px">' +
@@ -559,8 +635,7 @@ window.AppViews.Orders = (function () {
         ? '<div class="row-gap">' +
           '<button type="button" class="chip chip-sm ' + (queueFilter === 'all' ? 'active' : '') + '" data-qfilter="all">Tất cả (' + activeOrders.length + ')</button>' +
           '<button type="button" class="chip chip-sm ' + (queueFilter === 'waiting_shipper' ? 'active' : '') + '" data-qfilter="waiting_shipper">Chờ shipper (' + statusCounts.waiting_shipper + ')</button>' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'picked_up' ? 'active' : '') + '" data-qfilter="picked_up">Đã lấy hàng (' + statusCounts.picked_up + ')</button>' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'delivering' ? 'active' : '') + '" data-qfilter="delivering">Đang giao (' + statusCounts.delivering + ')</button>' +
+          '<button type="button" class="chip chip-sm ' + (queueFilter === 'delivering' ? 'active' : '') + '" data-qfilter="delivering">Đang giao (' + (statusCounts.delivering + statusCounts.picked_up) + ')</button>' +
           '<button type="button" class="chip chip-sm ' + (queueFilter === 'counter_ready' ? 'active' : '') + '" data-qfilter="counter_ready">Tại quầy (' + statusCounts.counter_ready + ')</button>' +
           '</div>'
         : '') +
@@ -591,6 +666,12 @@ window.AppViews.Orders = (function () {
     bindInput('ord-addr', 'address');
     bindInput('ord-note', 'note');
 
+    var creatorSel = root.querySelector('#ord-creator');
+    if (creatorSel) {
+      creatorSel.addEventListener('change', function (e) {
+        draft.createdBy = e.target.value;
+      });
+    }
     var kpiSearch = root.querySelector('#ord-kpi-search');
     if (kpiSearch) {
       kpiSearch.addEventListener('input', function (e) {
@@ -814,14 +895,19 @@ window.AppViews.Orders = (function () {
     var saveEdit = root.querySelector('#save-edit-order');
     if (saveEdit) {
       saveEdit.addEventListener('click', function () {
-        window.AppStore.updateOrderDetails(editingOrderId, {
+        var edCreator = root.querySelector('#ed-creator');
+        var patch = {
           customerName: root.querySelector('#ed-name').value.trim(),
           customerPhone: root.querySelector('#ed-phone').value.trim(),
           address: root.querySelector('#ed-addr').value.trim(),
           shipFee: Math.max(0, Number(root.querySelector('#ed-ship').value) || 0),
           scheduledTime: root.querySelector('#ed-sched').value.trim(),
           note: root.querySelector('#ed-note').value.trim()
-        });
+        };
+        if (edCreator && edCreator.value) {
+          patch.createdBy = edCreator.value;
+        }
+        window.AppStore.updateOrderDetails(editingOrderId, patch);
         editingOrderId = null;
       });
     }

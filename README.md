@@ -4,7 +4,7 @@
 
 ## Điểm thay đổi nghiệp vụ chính
 - **Bỏ hoàn toàn role Pha chế:** Không có màn KDS pha chế, không có trạng thái `Đang pha` / `Sẵn sàng`, không có cột phân công pha chế trong lịch ca.
-- **Đẩy thẳng từ Trực đơn sang Shipper:** Khi `Trực đơn` tạo đơn giao hàng mới (không hẹn giờ), đơn chuyển thẳng sang trạng thái `Chờ shipper` để `Shipper` nhận và giao (`Chờ shipper` → `Đã lấy hàng` → `Đang giao` → `Hoàn thành`). Vẫn giữ tùy chọn `Tại chỗ` cho khách nhận trực tiếp tại quầy.
+- **Đẩy thẳng từ Trực đơn sang Shipper:** Khi `Trực đơn` tạo đơn giao hàng mới (không hẹn giờ), đơn chuyển thẳng sang trạng thái `Chờ shipper` để `Shipper` nhận giao (`Chờ shipper` → `Đang giao` với 2 lựa chọn `Đã giao hàng và thu tiền` / `Đã giao hàng và chưa thu tiền`; các đơn chưa thu tiền nằm ở mục riêng `Đơn chưa thu tiền` kèm nút xanh `Đã thu`, còn toàn bộ đơn đã hoàn thành được tổng hợp ở mục `Đơn đã hoàn thành` ngay bên dưới trên thanh menu). Vẫn giữ tùy chọn `Tại chỗ` cho khách nhận trực tiếp tại quầy.
 - **Chỉ thanh toán qua VietQR / Chuyển khoản:** Bỏ hoàn toàn phương thức `Tiền mặt`, hỗ trợ tạo mã VietQR động theo tổng tiền đơn hàng và đối soát `Đã thu VietQR` / `Chưa thu`.
 
 ## Cấu trúc dự án

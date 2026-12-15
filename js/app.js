@@ -29,11 +29,22 @@ window.AppMain = (function () {
     var waitingShipCount = state.orders.filter(function (o) {
       return o.status === 'waiting_shipper';
     }).length;
+    var unpaidShipCount = state.orders.filter(function (o) {
+      return o.orderType === 'ship' && o.status === 'completed' && !o.isPaid;
+    }).length;
+    var isShipperOnly = !isAdmin && shiftRole === 'shipper';
+    var completedCount = state.orders.filter(function (o) {
+      if (o.status !== 'completed' || !o.isPaid) return false;
+      if (isShipperOnly && o.orderType !== 'ship') return false;
+      return true;
+    }).length;
 
     var all = [
       { id: 'dashboard', label: 'Tổng quan', icon: 'dashboard', show: isAdmin || shiftRole === 'truong_ca' },
       { id: 'orders', label: 'Trực đơn', icon: 'orders', count: activeCount, show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' },
       { id: 'delivery', label: 'Giao hàng', icon: 'truck', count: waitingShipCount, show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
+      { id: 'unpaid', label: 'Đơn chưa thu tiền', icon: 'clock', count: unpaidShipCount, countVariant: 'red', show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
+      { id: 'completed', label: 'Đơn đã hoàn thành', icon: 'check', count: completedCount, countVariant: 'green', show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
       { id: 'staff_kpi', label: 'Nhân sự & KPI', icon: 'users', show: isAdmin || shiftRole === 'truong_ca' },
       { id: 'reports', label: 'Báo cáo', icon: 'chart', show: isAdmin || shiftRole === 'truong_ca' },
       { id: 'leaderboard', label: 'Bảng xếp hạng', icon: 'trophy', show: true },
@@ -62,7 +73,7 @@ window.AppMain = (function () {
         '<li><strong>Admin:</strong> Toàn quyền cấu hình hệ thống, nhân sự, sản phẩm, lịch ca và xoá đơn.</li>' +
         '<li><strong>Trưởng ca:</strong> Giám sát ca trực, theo dõi Tổng quan, Nhân sự & KPI và Báo cáo.</li>' +
         '<li><strong>Trực đơn:</strong> Nhận đơn, tạo mã VietQR và xác nhận đã thu; đơn giao hàng đẩy thẳng qua Shipper.</li>' +
-        '<li><strong>Shipper:</strong> Nhận đơn từ cột Chờ shipper, cập nhật Đã lấy hàng, Đang giao, thu hộ VietQR (nếu chưa thu) và Hoàn thành.</li>' +
+        '<li><strong>Shipper:</strong> Nhận đơn từ cột Chờ shipper để chuyển thẳng sang Đang giao, mở mã VietQR khi cần và chốt <em>Đã giao hàng và thu tiền</em> hoặc <em>Đã giao hàng và chưa thu tiền</em>.</li>' +
         '</ul>';
     } else {
       body =
@@ -70,8 +81,8 @@ window.AppMain = (function () {
         '<ol>' +
         '<li><strong>Trực đơn</strong> nhập thông tin khách, địa chỉ, sản phẩm và bấm <em>Tạo đơn & chuyển Shipper</em>.</li>' +
         '<li>Đơn xuất hiện ngay ở cột <strong>Chờ shipper</strong> trong màn hình Giao hàng.</li>' +
-        '<li><strong>Shipper</strong> bấm <em>Nhận giao đơn</em> (Đã lấy hàng) rồi <em>Bắt đầu giao</em> (Đang giao).</li>' +
-        '<li>Khi giao xong và đã đối soát chuyển khoản VietQR, Shipper bấm <em>Đã giao xong</em> (Hoàn thành).</li>' +
+        '<li><strong>Shipper</strong> bấm <em>Nhận giao đơn</em> để chuyển thẳng sang cột <strong>Đang giao</strong>.</li>' +
+        '<li>Khi giao xong, Shipper chọn <em>Đã giao hàng và thu tiền</em> (tổng hợp vào mục <strong>Đơn đã hoàn thành</strong>) hoặc <em>Đã giao hàng và chưa thu tiền</em> (chuyển sang mục <strong>Đơn chưa thu tiền</strong> trên thanh menu để bấm <em>Đã thu</em> sau khi nhận tiền).</li>' +
         '</ol>';
     }
 
@@ -216,11 +227,12 @@ window.AppMain = (function () {
 
     var navHtml = navItems
       .map(function (it) {
+        var countCls = it.countVariant === 'red' ? ' nav-count-red' : it.countVariant === 'green' ? ' nav-count-green' : '';
         return (
           '<button type="button" class="nav-item ' + (it.id === activeTab ? 'active' : '') + '" data-nav="' + esc(it.id) + '">' +
           ic(it.icon) +
           '<span>' + esc(it.label) + '</span>' +
-          (it.count > 0 ? '<span class="nav-count">' + it.count + '</span>' : '') +
+          (it.count > 0 ? '<span class="nav-count' + countCls + '">' + it.count + '</span>' : '') +
           '</button>'
         );
       })
@@ -230,6 +242,8 @@ window.AppMain = (function () {
     if (activeTab === 'dashboard') viewHtml = window.AppViews.Dashboard.render();
     else if (activeTab === 'orders') viewHtml = window.AppViews.Orders.render();
     else if (activeTab === 'delivery') viewHtml = window.AppViews.Delivery.render();
+    else if (activeTab === 'unpaid') viewHtml = window.AppViews.Delivery.renderUnpaid();
+    else if (activeTab === 'completed') viewHtml = window.AppViews.Delivery.renderCompleted();
     else if (activeTab === 'staff_kpi') viewHtml = window.AppViews.StaffKpi.render();
     else if (activeTab === 'reports') viewHtml = window.AppViews.Reports.render();
     else if (activeTab === 'leaderboard') viewHtml = window.AppViews.Leaderboard.render();
@@ -389,6 +403,8 @@ window.AppMain = (function () {
       if (activeTab === 'dashboard') window.AppViews.Dashboard.bind(contentEl);
       else if (activeTab === 'orders') window.AppViews.Orders.bind(contentEl);
       else if (activeTab === 'delivery') window.AppViews.Delivery.bind(contentEl);
+      else if (activeTab === 'unpaid') window.AppViews.Delivery.bindUnpaid(contentEl);
+      else if (activeTab === 'completed') window.AppViews.Delivery.bindCompleted(contentEl);
       else if (activeTab === 'staff_kpi') window.AppViews.StaffKpi.bind(contentEl);
       else if (activeTab === 'reports') window.AppViews.Reports.bind(contentEl);
       else if (activeTab === 'leaderboard') window.AppViews.Leaderboard.bind(contentEl);

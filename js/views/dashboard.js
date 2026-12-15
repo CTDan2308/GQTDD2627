@@ -76,7 +76,6 @@ window.AppViews.Dashboard = (function () {
       'pending_approval',
       'scheduled',
       'waiting_shipper',
-      'picked_up',
       'delivering',
       'counter_ready',
       'completed',
@@ -100,6 +99,7 @@ window.AppViews.Dashboard = (function () {
       .slice(0, 20)
       .map(function (o) {
         var m = utils.statusMeta(o.status);
+        var creator = state.staff.find(function (s) { return s.id === o.createdBy; });
         var kpi = state.staff.find(function (s) { return s.id === o.kpiStaffId; });
         var itemsText = o.items.map(function (it) { return it.qty + 'x ' + it.name; }).join(', ');
         return (
@@ -110,6 +110,7 @@ window.AppViews.Dashboard = (function () {
           '<td style="max-width:260px">' + esc(itemsText) + '</td>' +
           '<td class="mono"><strong>' + utils.formatVnd(utils.calcOrderTotal(o)) + '</strong></td>' +
           '<td><span class="badge">' + (o.orderType === 'ship' ? 'Shipper' : 'Tại chỗ') + '</span></td>' +
+          '<td>' + (creator ? esc(utils.shortName(creator.name)) : '—') + '</td>' +
           '<td>' + (kpi ? esc(utils.shortName(kpi.name)) : '—') + '</td>' +
           '<td><span class="badge ' + m.cls + '"><span class="status-dot"></span>' + esc(m.label) + '</span></td>' +
           (isAdmin
@@ -164,8 +165,8 @@ window.AppViews.Dashboard = (function () {
       '</div>' +
       '<div class="table-wrap">' +
       '<table>' +
-      '<thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Giờ</th><th>Sản phẩm</th><th>Tổng</th><th>Loại</th><th>Người KPI</th><th>Trạng thái</th>' + (isAdmin ? '<th></th>' : '') + '</tr></thead>' +
-      '<tbody>' + (recentRows || '<tr><td colspan="9" class="muted" style="text-align:center">Chưa có đơn hàng trong phạm vi này</td></tr>') + '</tbody>' +
+      '<thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Giờ</th><th>Sản phẩm</th><th>Tổng</th><th>Loại</th><th>Người tạo</th><th>Người KPI</th><th>Trạng thái</th>' + (isAdmin ? '<th></th>' : '') + '</tr></thead>' +
+      '<tbody>' + (recentRows || '<tr><td colspan="10" class="muted" style="text-align:center">Chưa có đơn hàng trong phạm vi này</td></tr>') + '</tbody>' +
       '</table>' +
       '</div>' +
       '</div>'
