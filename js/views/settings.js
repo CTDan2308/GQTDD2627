@@ -259,7 +259,10 @@ window.AppViews.Settings = (function () {
       '<input id="cfg-share-url" class="input input-sm mono" readonly value="' + esc(shareUrl) + '" />' +
       '</div>' +
       '<div class="field" style="padding-top:8px;border-top:1px solid var(--border)"><label class="field-label">Supabase Project URL (đồng bộ qua mạng 4G/Wi-Fi khác nhau)</label><input id="cfg-sb-url" class="input" placeholder="https://xxx.supabase.co" value="' + esc(cfg.supabaseUrl) + '" /></div>' +
-      '<div class="field"><label class="field-label">Supabase Anon Key</label><input id="cfg-sb-key" type="password" class="input" placeholder="eyJ..." value="' + esc(cfg.supabaseKey) + '" /></div>' +
+      '<div class="field"><label class="field-label">Supabase Anon Key</label><input id="cfg-sb-key" type="password" class="input" placeholder="eyJ... hoặc sb_publishable_..." value="' + esc(cfg.supabaseKey) + '" /></div>' +
+      '<div class="row-gap">' +
+      '<button type="button" class="btn btn-primary" id="save-sync-btn">' + ic('check') + ' Lưu & Kết nối Supabase</button>' +
+      '</div>' +
       '<details style="font-size:12px;color:var(--text-secondary)">' +
       '<summary style="cursor:pointer;font-weight:500">SQL tạo bảng đồng bộ Supabase (chạy 1 lần trong SQL Editor)</summary>' +
       '<pre class="mono" style="margin:8px 0 0;padding:10px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);overflow-x:auto;font-size:11px;white-space:pre-wrap">' + esc(supabaseSql) + '</pre>' +
@@ -521,21 +524,27 @@ window.AppViews.Settings = (function () {
     });
 
     // General
+    var saveGeneralConfig = function (isSyncOnly) {
+      state.brandName = root.querySelector('#cfg-brand').value.trim() || 'BaBayBite';
+      state.settings.bankId = root.querySelector('#cfg-bank').value;
+      state.settings.accountNo = root.querySelector('#cfg-acc').value.trim();
+      state.settings.accountName = root.querySelector('#cfg-accname').value.trim();
+      state.settings.shipBonusPerOrder = Math.max(0, Number(root.querySelector('#cfg-bonus').value) || 0);
+      state.settings.telegramToken = root.querySelector('#cfg-tg').value.trim();
+      state.settings.supabaseUrl = root.querySelector('#cfg-sb-url').value.trim();
+      state.settings.supabaseKey = root.querySelector('#cfg-sb-key').value.trim();
+      window.AppStore.commit(actor, isSyncOnly ? 'Cập nhật cấu hình đồng bộ Supabase' : 'Cập nhật cấu hình hệ thống');
+      window.AppStore.syncNow().then(function (info) {
+        window.AppMain.toast(info.label + ' — ' + info.detail);
+      });
+    };
     var saveCfg = root.querySelector('#save-cfg-btn');
     if (saveCfg) {
-      saveCfg.addEventListener('click', function () {
-        state.brandName = root.querySelector('#cfg-brand').value.trim() || 'BaBayBite';
-        state.settings.bankId = root.querySelector('#cfg-bank').value;
-        state.settings.accountNo = root.querySelector('#cfg-acc').value.trim();
-        state.settings.accountName = root.querySelector('#cfg-accname').value.trim();
-        state.settings.shipBonusPerOrder = Math.max(0, Number(root.querySelector('#cfg-bonus').value) || 0);
-        state.settings.telegramToken = root.querySelector('#cfg-tg').value.trim();
-        state.settings.supabaseUrl = root.querySelector('#cfg-sb-url').value.trim();
-        state.settings.supabaseKey = root.querySelector('#cfg-sb-key').value.trim();
-        window.AppStore.commit(actor, 'Cập nhật cấu hình hệ thống');
-        window.AppStore.syncNow();
-        window.AppMain.toast('Đã lưu cấu hình và kiểm tra đồng bộ');
-      });
+      saveCfg.addEventListener('click', function () { saveGeneralConfig(false); });
+    }
+    var saveSyncBtn = root.querySelector('#save-sync-btn');
+    if (saveSyncBtn) {
+      saveSyncBtn.addEventListener('click', function () { saveGeneralConfig(true); });
     }
     var showPhoneQr = root.querySelector('#show-phone-qr');
     if (showPhoneQr) {

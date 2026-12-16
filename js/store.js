@@ -4,7 +4,14 @@ window.AppStore = (function () {
   var SYNC_CFG_KEY = 'gqtdd_pos_sync_cfg_v1';
   var SUPABASE_TABLE = 'babaybite_state';
   var SUPABASE_ROW_ID = 'main';
-  var POLL_INTERVAL_MS = 2500;
+  var POLL_INTERVAL_MS = 1500;
+
+  // Optional baked-in cloud sync defaults so ALL devices sync automatically with zero setup.
+  // Populate with Supabase Project URL & Anon Key to enable global cross-network sync.
+  var DEFAULT_CLOUD_SYNC = {
+    supabaseUrl: '',
+    supabaseKey: ''
+  };
 
   var channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('gqtdd_pos_sync') : null;
 
@@ -13,7 +20,7 @@ window.AppStore = (function () {
     mode: 'local', // 'cloud' | 'lan' | 'local'
     status: 'local', // 'synced' | 'syncing' | 'error' | 'local'
     label: 'Lưu cục bộ trên thiết bị',
-    detail: 'Chưa kết nối đồng bộ giữa máy tính và điện thoại',
+    detail: 'Chưa kết nối đồng bộ Cloud giữa các thiết bị',
     lastSyncAt: 0,
     lanUrl: ''
   };
@@ -70,22 +77,32 @@ window.AppStore = (function () {
 
   var importedSync = importSyncFromHash();
 
-  function loadState() {
+  function applyDefaultSyncCfg(target) {
+    if (!target.settings) target.settings = {};
     var savedCfg = loadSyncCfg();
+    if (importedSync) {
+      target.settings.supabaseUrl = importedSync.supabaseUrl;
+      target.settings.supabaseKey = importedSync.supabaseKey;
+    } else if (!target.settings.supabaseUrl && savedCfg.supabaseUrl) {
+      target.settings.supabaseUrl = savedCfg.supabaseUrl;
+      target.settings.supabaseKey = savedCfg.supabaseKey || '';
+    } else if (!target.settings.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseKey) {
+      target.settings.supabaseUrl = DEFAULT_CLOUD_SYNC.supabaseUrl;
+      target.settings.supabaseKey = DEFAULT_CLOUD_SYNC.supabaseKey;
+    }
+    if (!target.deletedOrders) target.deletedOrders = {};
+    if (!target.updatedAt) target.updatedAt = 0;
+    if (!target.metaUpdatedAt) target.metaUpdatedAt = target.updatedAt || 0;
+    if (!target.resetAt) target.resetAt = 0;
+  }
+
+  function loadState() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.staff && parsed.products && parsed.orders) {
-          if (!parsed.updatedAt) parsed.updatedAt = 0;
-          if (!parsed.settings) parsed.settings = {};
-          if (importedSync) {
-            parsed.settings.supabaseUrl = importedSync.supabaseUrl;
-            parsed.settings.supabaseKey = importedSync.supabaseKey;
-          } else if (!parsed.settings.supabaseUrl && savedCfg.supabaseUrl) {
-            parsed.settings.supabaseUrl = savedCfg.supabaseUrl;
-            parsed.settings.supabaseKey = savedCfg.supabaseKey || '';
-          }
+          applyDefaultSyncCfg(parsed);
           return parsed;
         }
       }
@@ -94,13 +111,10 @@ window.AppStore = (function () {
     }
     var initial = window.AppSeedData.createInitialState(window.AppUtils.todayIso());
     initial.updatedAt = 0;
-    if (importedSync) {
-      initial.settings.supabaseUrl = importedSync.supabaseUrl;
-      initial.settings.supabaseKey = importedSync.supabaseKey;
-    } else if (savedCfg.supabaseUrl) {
-      initial.settings.supabaseUrl = savedCfg.supabaseUrl;
-      initial.settings.supabaseKey = savedCfg.supabaseKey || '';
-    }
+    initial.metaUpdatedAt = 0;
+    initial.resetAt = 0;
+    initial.deletedOrders = {};
+    applyDefaultSyncCfg(initial);
     saveStateRaw(initial);
     return initial;
   }
@@ -155,6 +169,12 @@ window.AppStore = (function () {
     if (cached.supabaseUrl && cached.supabaseKey) {
       return { url: cached.supabaseUrl, key: cached.supabaseKey };
     }
+    if (DEFAULT_CLOUD_SYNC.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseKey) {
+      return {
+        url: DEFAULT_CLOUD_SYNC.supabaseUrl.trim().replace(/\/+$/, ''),
+        key: DEFAULT_CLOUD_SYNC.supabaseKey.trim()
+      };
+    }
     return null;
   }
 
@@ -169,21 +189,111 @@ window.AppStore = (function () {
     if (changed) emit();
   }
 
+  function orderNumFromId(id) {
+    var m = String(id || '').match(/(\d+)$/);
+    return m ? Number(m[1]) : 0;
+  }
+
+  function mergeStates(local, remote) {
+    if (!remote || !remote.staff || !remote.products || !remote.orders) return local;
+    var localReset = Number(local.resetAt) || 0;
+    var remoteReset = Number(remote.resetAt) || 0;
+    if (remoteReset > localReset) {
+      var fresh = JSON.parse(JSON.stringify(remote));
+      applyDefaultSyncCfg(fresh);
+      return fresh;
+    }
+    if (localReset > remoteReset) {
+      return local;
+    }
+
+    var localMeta = Number(local.metaUpdatedAt || local.updatedAt) || 0;
+    var remoteMeta = Number(remote.metaUpdatedAt || remote.updatedAt) || 0;
+    var base = remoteMeta > localMeta ? JSON.parse(JSON.stringify(remote)) : JSON.parse(JSON.stringify(local));
+
+    // Merge deleted order tombstones
+    var mergedDeleted = {};
+    var lDel = local.deletedOrders || {};
+    var rDel = remote.deletedOrders || {};
+    Object.keys(lDel).forEach(function (k) { mergedDeleted[k] = Number(lDel[k]) || 0; });
+    Object.keys(rDel).forEach(function (k) {
+      var ts = Number(rDel[k]) || 0;
+      if (!mergedDeleted[k] || ts > mergedDeleted[k]) mergedDeleted[k] = ts;
+    });
+
+    // Merge orders per-ID by _updatedAt so concurrent PC + multi-phone actions never clobber each other
+    var orderMap = {};
+    var lTsFallback = Number(local.updatedAt) || 0;
+    var rTsFallback = Number(remote.updatedAt) || 0;
+    (remote.orders || []).forEach(function (o) {
+      if (!o || !o.id) return;
+      orderMap[o.id] = { order: JSON.parse(JSON.stringify(o)), ts: Number(o._updatedAt || rTsFallback) || 0 };
+    });
+    (local.orders || []).forEach(function (o) {
+      if (!o || !o.id) return;
+      var ts = Number(o._updatedAt || lTsFallback) || 0;
+      if (!orderMap[o.id] || ts > orderMap[o.id].ts) {
+        orderMap[o.id] = { order: JSON.parse(JSON.stringify(o)), ts: ts };
+      }
+    });
+
+    var mergedOrders = [];
+    Object.keys(orderMap).forEach(function (id) {
+      var entry = orderMap[id];
+      if (mergedDeleted[id] && mergedDeleted[id] >= entry.ts) return;
+      mergedOrders.push(entry.order);
+    });
+    mergedOrders.sort(function (a, b) {
+      if (a.date !== b.date) return String(b.date || '').localeCompare(String(a.date || ''));
+      if (a.time !== b.time) return String(b.time || '').localeCompare(String(a.time || ''));
+      return orderNumFromId(b.id) - orderNumFromId(a.id);
+    });
+
+    // Merge logs deduplicated by id
+    var logSeen = {};
+    var mergedLogs = [];
+    var combinedLogs = (remoteMeta > localMeta ? (remote.logs || []).concat(local.logs || []) : (local.logs || []).concat(remote.logs || []));
+    combinedLogs.forEach(function (l) {
+      if (!l || !l.id || logSeen[l.id]) return;
+      logSeen[l.id] = true;
+      mergedLogs.push(l);
+    });
+    mergedLogs.sort(function (a, b) {
+      if (a.date !== b.date) return String(b.date || '').localeCompare(String(a.date || ''));
+      if (a.time !== b.time) return String(b.time || '').localeCompare(String(a.time || ''));
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    });
+    if (mergedLogs.length > 200) mergedLogs.length = 200;
+
+    base.orders = mergedOrders;
+    base.deletedOrders = mergedDeleted;
+    base.logs = mergedLogs;
+    base.nextOrderNum = Math.max(Number(local.nextOrderNum) || 1, Number(remote.nextOrderNum) || 1);
+    base.updatedAt = Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0);
+    base.metaUpdatedAt = Math.max(localMeta, remoteMeta);
+    base.resetAt = Math.max(localReset, remoteReset);
+
+    // Keep local Supabase connection config intact
+    var sb = getSupabaseConfig();
+    if (!base.settings) base.settings = {};
+    if (sb) {
+      base.settings.supabaseUrl = sb.url;
+      base.settings.supabaseKey = sb.key;
+    }
+    return base;
+  }
+
   function applyRemoteState(remoteData, remoteUpdatedAt) {
     if (!remoteData || !remoteData.staff || !remoteData.products || !remoteData.orders) return false;
     var rTs = Number(remoteUpdatedAt || remoteData.updatedAt) || 0;
-    var lTs = Number(state.updatedAt) || 0;
-    if (rTs <= lTs) return false;
-
-    var prevOrderCount = (state.orders || []).length;
-    var sb = getSupabaseConfig();
     remoteData.updatedAt = rTs;
-    if (!remoteData.settings) remoteData.settings = {};
-    if (sb) {
-      remoteData.settings.supabaseUrl = sb.url;
-      remoteData.settings.supabaseKey = sb.key;
-    }
-    state = remoteData;
+    var prevJson = JSON.stringify(state);
+    var prevOrderCount = (state.orders || []).length;
+    var merged = mergeStates(state, remoteData);
+    var nextJson = JSON.stringify(merged);
+    if (nextJson === prevJson) return false;
+
+    state = merged;
     saveStateRaw(state);
     if (channel) {
       try {
@@ -202,39 +312,18 @@ window.AppStore = (function () {
   function supabaseHeaders(key, extra) {
     var h = {
       apikey: key,
-      Authorization: 'Bearer ' + key,
       'Content-Type': 'application/json'
     };
+    if (String(key || '').indexOf('sb_publishable_') !== 0) {
+      h.Authorization = 'Bearer ' + key;
+    }
     if (extra) {
       Object.keys(extra).forEach(function (k) { h[k] = extra[k]; });
     }
     return h;
   }
 
-  function pushToSupabase(sb) {
-    var endpoint = sb.url + '/rest/v1/' + SUPABASE_TABLE;
-    var payload = {
-      id: SUPABASE_ROW_ID,
-      data: state,
-      updated_at: Number(state.updatedAt) || Date.now()
-    };
-    return fetch(endpoint, {
-      method: 'POST',
-      headers: supabaseHeaders(sb.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
-      body: JSON.stringify(payload)
-    }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      setSyncStatus({
-        mode: 'cloud',
-        status: 'synced',
-        label: 'Đồng bộ Cloud (PC & Điện thoại)',
-        detail: 'Đã đồng bộ qua Supabase',
-        lastSyncAt: Date.now()
-      });
-    });
-  }
-
-  function pullFromSupabase(sb) {
+  function fetchSupabaseRow(sb) {
     var endpoint = sb.url + '/rest/v1/' + SUPABASE_TABLE + '?id=eq.' + encodeURIComponent(SUPABASE_ROW_ID) + '&select=data,updated_at';
     return fetch(endpoint, {
       method: 'GET',
@@ -245,11 +334,47 @@ window.AppStore = (function () {
       return res.json();
     }).then(function (rows) {
       if (Array.isArray(rows) && rows.length && rows[0] && rows[0].data) {
-        var rTs = Number(rows[0].updated_at || rows[0].data.updatedAt) || 0;
+        return { data: rows[0].data, updatedAt: Number(rows[0].updated_at || rows[0].data.updatedAt) || 0 };
+      }
+      return null;
+    });
+  }
+
+  function pushToSupabase(sb) {
+    return fetchSupabaseRow(sb).then(function (remoteRow) {
+      if (remoteRow && remoteRow.data && remoteRow.updatedAt > 0) {
+        applyRemoteState(remoteRow.data, remoteRow.updatedAt);
+      }
+      if (!state.updatedAt) state.updatedAt = Date.now();
+      var endpoint = sb.url + '/rest/v1/' + SUPABASE_TABLE;
+      var payload = {
+        id: SUPABASE_ROW_ID,
+        data: state,
+        updated_at: Number(state.updatedAt) || Date.now()
+      };
+      return fetch(endpoint, {
+        method: 'POST',
+        headers: supabaseHeaders(sb.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(payload)
+      }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setSyncStatus({
+          mode: 'cloud',
+          status: 'synced',
+          label: 'Đồng bộ Cloud (Mọi thiết bị)',
+          detail: 'Đang đồng bộ thời gian thực qua Supabase',
+          lastSyncAt: Date.now()
+        });
+      });
+    });
+  }
+
+  function pullFromSupabase(sb) {
+    return fetchSupabaseRow(sb).then(function (remoteRow) {
+      if (remoteRow && remoteRow.data) {
         var lTs = Number(state.updatedAt) || 0;
-        if (rTs > lTs) {
-          applyRemoteState(rows[0].data, rTs);
-        } else if (lTs > rTs) {
+        var changed = applyRemoteState(remoteRow.data, remoteRow.updatedAt);
+        if (lTs > remoteRow.updatedAt || (changed && Number(state.updatedAt) > remoteRow.updatedAt)) {
           return pushToSupabase(sb);
         }
       } else {
@@ -259,8 +384,8 @@ window.AppStore = (function () {
       setSyncStatus({
         mode: 'cloud',
         status: 'synced',
-        label: 'Đồng bộ Cloud (PC & Điện thoại)',
-        detail: 'Đã đồng bộ qua Supabase',
+        label: 'Đồng bộ Cloud (Mọi thiết bị)',
+        detail: 'Đang đồng bộ thời gian thực qua Supabase',
         lastSyncAt: Date.now()
       });
     });
@@ -289,8 +414,8 @@ window.AppStore = (function () {
           setSyncStatus({
             mode: 'lan',
             status: 'synced',
-            label: 'Đồng bộ LAN (PC & Điện thoại)',
-            detail: info.lanUrl ? 'Mở trên điện thoại cùng Wi-Fi: ' + info.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
+            label: 'Đồng bộ LAN (cùng Wi-Fi)',
+            detail: info.lanUrl ? 'Mở trên thiết bị cùng Wi-Fi: ' + info.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
             lanUrl: info.lanUrl || ''
           });
         }
@@ -303,53 +428,61 @@ window.AppStore = (function () {
       });
   }
 
+  function fetchLanState() {
+    return fetch('/api/state', { method: 'GET', cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      });
+  }
+
   function pushToLan() {
-    return fetch('/api/state', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        updatedAt: Number(state.updatedAt) || Date.now(),
-        data: state
-      })
-    }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      setSyncStatus({
-        mode: 'lan',
-        status: 'synced',
-        label: 'Đồng bộ LAN (PC & Điện thoại)',
-        detail: syncStatus.lanUrl ? 'Cùng Wi-Fi: ' + syncStatus.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
-        lastSyncAt: Date.now()
+    return fetchLanState().then(function (payload) {
+      if (payload && payload.data && Number(payload.updatedAt) > 0) {
+        applyRemoteState(payload.data, payload.updatedAt);
+      }
+      if (!state.updatedAt) state.updatedAt = Date.now();
+      return fetch('/api/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updatedAt: Number(state.updatedAt) || Date.now(),
+          data: state
+        })
+      }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setSyncStatus({
+          mode: 'lan',
+          status: 'synced',
+          label: 'Đồng bộ LAN (cùng Wi-Fi)',
+          detail: syncStatus.lanUrl ? 'Cùng Wi-Fi: ' + syncStatus.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
+          lastSyncAt: Date.now()
+        });
       });
     });
   }
 
   function pullFromLan() {
-    return fetch('/api/state', { method: 'GET', cache: 'no-store' })
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      })
-      .then(function (payload) {
-        if (payload && payload.data) {
-          var rTs = Number(payload.updatedAt || payload.data.updatedAt) || 0;
-          var lTs = Number(state.updatedAt) || 0;
-          if (rTs > lTs) {
-            applyRemoteState(payload.data, rTs);
-          } else if (lTs > rTs) {
-            return pushToLan();
-          }
-        } else {
-          if (!state.updatedAt) state.updatedAt = Date.now();
+    return fetchLanState().then(function (payload) {
+      if (payload && payload.data) {
+        var rTs = Number(payload.updatedAt || payload.data.updatedAt) || 0;
+        var lTs = Number(state.updatedAt) || 0;
+        applyRemoteState(payload.data, rTs);
+        if (lTs > rTs) {
           return pushToLan();
         }
-        setSyncStatus({
-          mode: 'lan',
-          status: 'synced',
-          label: 'Đồng bộ LAN (PC & Điện thoại)',
-          detail: syncStatus.lanUrl ? 'Cùng Wi-Fi: ' + syncStatus.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
-          lastSyncAt: Date.now()
-        });
+      } else {
+        if (!state.updatedAt) state.updatedAt = Date.now();
+        return pushToLan();
+      }
+      setSyncStatus({
+        mode: 'lan',
+        status: 'synced',
+        label: 'Đồng bộ LAN (cùng Wi-Fi)',
+        detail: syncStatus.lanUrl ? 'Cùng Wi-Fi: ' + syncStatus.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
+        lastSyncAt: Date.now()
       });
+    });
   }
 
   function pushRemote() {
@@ -426,7 +559,7 @@ window.AppStore = (function () {
           mode: 'local',
           status: 'local',
           label: 'Chỉ đồng bộ trên thiết bị này',
-          detail: 'Cấu hình Supabase trong Cài đặt để đồng bộ PC & Điện thoại'
+          detail: 'Cấu hình Supabase trong Cài đặt để đồng bộ mọi thiết bị'
         });
         return syncStatus;
       }
@@ -480,10 +613,11 @@ window.AppStore = (function () {
     return base;
   }
 
-  function commit(logActor, logText) {
+  function commit(logActor, logText, opts) {
+    var now = Date.now();
     if (logText) {
       state.logs.unshift({
-        id: 'log-' + Date.now(),
+        id: 'log-' + now + '-' + Math.floor(Math.random() * 1000),
         date: window.AppUtils.todayIso(),
         time: window.AppUtils.nowTimeStr(),
         actor: logActor || 'Hệ thống',
@@ -491,7 +625,10 @@ window.AppStore = (function () {
       });
       if (state.logs.length > 200) state.logs.length = 200;
     }
-    state.updatedAt = Date.now();
+    state.updatedAt = now;
+    if (!opts || !opts.orderOnly) {
+      state.metaUpdatedAt = now;
+    }
     if (state.settings) {
       saveSyncCfg(state.settings.supabaseUrl, state.settings.supabaseKey);
     }
@@ -678,6 +815,7 @@ window.AppStore = (function () {
   }
 
   function createOrder(payload) {
+    var now = Date.now();
     var user = getCurrentUser();
     var shiftInfo = getActiveShiftStaff();
     var creatorStaff = null;
@@ -705,8 +843,6 @@ window.AppStore = (function () {
       ? state.staff.find(function (s) { return s.id === assignedShipperId; })
       : null;
 
-    // Business rule: Trực đơn assigns Shipper directly.
-    // If a shipper is selected on a non-scheduled ship order -> goes straight to delivering.
     var initialStatus = 'waiting_shipper';
     if (payload.scheduledTime) {
       initialStatus = 'scheduled';
@@ -718,6 +854,7 @@ window.AppStore = (function () {
 
     var newOrder = {
       id: orderId,
+      _updatedAt: now,
       date: window.AppUtils.todayIso(),
       time: window.AppUtils.nowTimeStr(),
       customerName: payload.customerName,
@@ -783,6 +920,7 @@ window.AppStore = (function () {
     var cleanId = shipperId || '';
     var sp = cleanId ? state.staff.find(function (s) { return s.id === cleanId; }) : null;
     order.shipperId = cleanId;
+    order._updatedAt = Date.now();
 
     if (cleanId && order.status === 'waiting_shipper') {
       order.status = 'delivering';
@@ -793,7 +931,7 @@ window.AppStore = (function () {
     var actionText = sp
       ? 'Phân công Shipper ' + sp.name + ' cho đơn ' + orderId
       : 'Gỡ phân công Shipper của đơn ' + orderId;
-    commit(actorName, actionText);
+    commit(actorName, actionText, { orderOnly: true });
   }
 
   function updateOrderStatus(orderId, nextStatus, extra) {
@@ -804,8 +942,10 @@ window.AppStore = (function () {
     });
     if (!order) return;
 
+    var touchedStock = false;
     // Restore stock if cancelling
     if (nextStatus === 'cancelled' && order.status !== 'cancelled') {
+      touchedStock = true;
       order.items.forEach(function (it) {
         var prod = state.products.find(function (p) {
           return p.id === it.productId;
@@ -815,6 +955,7 @@ window.AppStore = (function () {
     }
 
     order.status = nextStatus;
+    order._updatedAt = Date.now();
     if (extra && extra.shipperId !== undefined) {
       order.shipperId = extra.shipperId;
     }
@@ -826,7 +967,7 @@ window.AppStore = (function () {
     if (nextStatus === 'completed' && extra && extra.isPaid !== undefined) {
       paySuffix = extra.isPaid ? ' (Đã thu tiền)' : ' (Chưa thu tiền)';
     }
-    commit(actorName, 'Cập nhật ' + orderId + ' -> ' + label + paySuffix);
+    commit(actorName, 'Cập nhật ' + orderId + ' -> ' + label + paySuffix, { orderOnly: !touchedStock });
   }
 
   function updateOrderDetails(orderId, patch) {
@@ -837,6 +978,7 @@ window.AppStore = (function () {
     });
     if (!order) return;
     Object.assign(order, patch);
+    order._updatedAt = Date.now();
     if (order.orderType === 'ship') {
       if (order.shipperId && order.status === 'waiting_shipper') {
         order.status = 'delivering';
@@ -844,7 +986,7 @@ window.AppStore = (function () {
         order.status = 'waiting_shipper';
       }
     }
-    commit(actorName, 'Chỉnh sửa thông tin đơn ' + orderId);
+    commit(actorName, 'Chỉnh sửa thông tin đơn ' + orderId, { orderOnly: true });
   }
 
   function deleteOrder(orderId) {
@@ -853,17 +995,23 @@ window.AppStore = (function () {
     state.orders = state.orders.filter(function (o) {
       return o.id !== orderId;
     });
-    commit(actorName, 'Xoá đơn ' + orderId);
+    if (!state.deletedOrders) state.deletedOrders = {};
+    state.deletedOrders[orderId] = Date.now();
+    commit(actorName, 'Xoá đơn ' + orderId, { orderOnly: true });
   }
 
   function resetDemoData() {
     var sb = getSupabaseConfig();
+    var now = Date.now();
     var initial = window.AppSeedData.createInitialState(window.AppUtils.todayIso());
     if (sb) {
       initial.settings.supabaseUrl = sb.url;
       initial.settings.supabaseKey = sb.key;
     }
-    initial.updatedAt = Date.now();
+    initial.updatedAt = now;
+    initial.metaUpdatedAt = now;
+    initial.resetAt = now;
+    initial.deletedOrders = {};
     state = initial;
     saveStateRaw(state);
     emit();
