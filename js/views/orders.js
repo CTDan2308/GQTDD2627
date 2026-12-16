@@ -11,6 +11,7 @@ window.AppViews.Orders = (function () {
     pickupPoint: 'Quầy Sảnh Tòa A',
     address: '',
     shipFee: 0,
+    shipperId: '',
     scheduledTime: '',
     discountType: 'amount',
     discountValue: 0,
@@ -119,6 +120,7 @@ window.AppViews.Orders = (function () {
       pickupPoint: state.pickupPoints[0] ? state.pickupPoints[0].name : '',
       address: '',
       shipFee: 0,
+      shipperId: '',
       scheduledTime: '',
       discountType: 'amount',
       discountValue: 0,
@@ -144,13 +146,18 @@ window.AppViews.Orders = (function () {
     }
 
     var created = window.AppStore.createOrder(draft);
+    var sp = created.shipperId
+      ? window.AppStore.getState().staff.find(function (s) { return s.id === created.shipperId; })
+      : null;
     clearDraft();
     var msg =
-      created.status === 'waiting_shipper'
-        ? 'Đã tạo ' + created.id + ' và chuyển thẳng sang Shipper'
-        : created.status === 'scheduled'
-          ? 'Đã lưu đơn đặt trước ' + created.id
-          : 'Đã tạo đơn tại chỗ ' + created.id;
+      created.status === 'delivering' && sp
+        ? 'Đã tạo ' + created.id + ' và phân công Shipper ' + sp.name
+        : created.status === 'waiting_shipper'
+          ? 'Đã tạo ' + created.id + ' (chờ phân công Shipper)'
+          : created.status === 'scheduled'
+            ? 'Đã lưu đơn đặt trước ' + created.id
+            : 'Đã tạo đơn tại chỗ ' + created.id;
     window.AppMain.toast(msg);
   }
 
@@ -172,6 +179,26 @@ window.AppViews.Orders = (function () {
     var shipperStaff = state.staff.find(function (s) {
       return s.id === o.shipperId;
     });
+
+    var shippers = window.AppStore.getActiveShiftShippers();
+    var canAssignInline = o.orderType === 'ship' && ['waiting_shipper', 'scheduled', 'delivering', 'picked_up'].indexOf(o.status) !== -1;
+    var assignOptions =
+      '<option value="">-- Chưa phân Shipper --</option>' +
+      shippers
+        .map(function (s) {
+          var activeCount = state.orders.filter(function (ord) {
+            return ord.shipperId === s.id && (ord.status === 'delivering' || ord.status === 'picked_up');
+          }).length;
+          return (
+            '<option value="' + esc(s.id) + '"' + (o.shipperId === s.id ? ' selected' : '') + '>' +
+            esc(s.name) + ' (' + activeCount + ' đang giao)' +
+            '</option>'
+          );
+        })
+        .join('');
+    if (o.shipperId && !shippers.some(function (s) { return s.id === o.shipperId; }) && shipperStaff) {
+      assignOptions += '<option value="' + esc(shipperStaff.id) + '" selected>' + esc(shipperStaff.name) + '</option>';
+    }
 
     var itemsHtml = o.items
       .map(function (it) {
@@ -227,10 +254,16 @@ window.AppViews.Orders = (function () {
       '</div>' +
       '<strong class="mono" style="font-size:15px">' + utils.formatVnd(total) + '</strong>' +
       '</div>' +
+      (canAssignInline
+        ? '<div class="assign-shipper-bar">' +
+          '<span class="field-label" style="white-space:nowrap">' + ic('truck') + ' Phân Shipper</span>' +
+          '<select class="select select-sm" data-assign-order-shipper="' + esc(o.id) + '">' + assignOptions + '</select>' +
+          '</div>'
+        : '') +
       '<div class="row-gap" style="padding-top:4px;border-top:1px solid var(--border)">' +
       '<button type="button" class="btn btn-sm btn-secondary" data-show-qr="' + esc(o.id) + '">' + ic('qr') + ' Mã VietQR</button>' +
       (o.status === 'scheduled'
-        ? '<button type="button" class="btn btn-sm btn-primary" data-to-shipper="' + esc(o.id) + '">' + ic('truck') + ' Đẩy sang Shipper</button>'
+        ? '<button type="button" class="btn btn-sm btn-primary" data-to-shipper="' + esc(o.id) + '">' + ic('truck') + (o.shipperId ? ' Giao ngay cho Shipper' : ' Đẩy chờ phân Shipper') + '</button>'
         : '') +
       (o.status === 'counter_ready'
         ? '<button type="button" class="btn btn-sm btn-green" data-complete="' + esc(o.id) + '">' + ic('check') + ' Hoàn thành</button>'
@@ -274,6 +307,21 @@ window.AppViews.Orders = (function () {
       })
       .join('');
 
+    var editShippers = window.AppStore.getActiveShiftShippers();
+    var editShipperHtml =
+      '<option value="">-- Chưa phân Shipper --</option>' +
+      editShippers
+        .map(function (s) {
+          return '<option value="' + esc(s.id) + '"' + (o.shipperId === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+        })
+        .join('');
+    if (o.shipperId && !editShippers.some(function (s) { return s.id === o.shipperId; })) {
+      var origSp = state.staff.find(function (s) { return s.id === o.shipperId; });
+      if (origSp) {
+        editShipperHtml += '<option value="' + esc(origSp.id) + '" selected>' + esc(origSp.name) + '</option>';
+      }
+    }
+
     return (
       '<div class="modal-backdrop" id="edit-order-modal">' +
       '<div class="modal-card">' +
@@ -286,7 +334,12 @@ window.AppViews.Orders = (function () {
       '<div class="field"><label class="field-label">Khách hàng</label><input id="ed-name" class="input" value="' + esc(o.customerName) + '" /></div>' +
       '<div class="field"><label class="field-label">SĐT</label><input id="ed-phone" class="input" value="' + esc(o.customerPhone) + '" /></div>' +
       '</div>' +
+      '<div class="grid-2">' +
       '<div class="field"><label class="field-label" for="ed-creator">Người tạo (trực ca)</label><select id="ed-creator" class="select">' + editCreatorHtml + '</select></div>' +
+      (o.orderType === 'ship'
+        ? '<div class="field"><label class="field-label" for="ed-shipper">Phân công Shipper</label><select id="ed-shipper" class="select">' + editShipperHtml + '</select></div>'
+        : '') +
+      '</div>' +
       '<div class="field"><label class="field-label">Địa chỉ giao</label><input id="ed-addr" class="input" value="' + esc(o.address) + '" /></div>' +
       '<div class="grid-2">' +
       '<div class="field"><label class="field-label">Phí ship (đ)</label><input id="ed-ship" type="number" min="0" step="1000" class="input" value="' + Number(o.shipFee || 0) + '" /></div>' +
@@ -351,6 +404,22 @@ window.AppViews.Orders = (function () {
         );
       })
       .join('');
+
+    var shiftShippers = window.AppStore.getActiveShiftShippers();
+    var draftShipperOptions =
+      '<option value="">-- Chưa phân (chờ phân công) --</option>' +
+      shiftShippers
+        .map(function (s) {
+          var activeCount = state.orders.filter(function (ord) {
+            return ord.shipperId === s.id && (ord.status === 'delivering' || ord.status === 'picked_up');
+          }).length;
+          return (
+            '<option value="' + esc(s.id) + '"' + (draft.shipperId === s.id ? ' selected' : '') + '>' +
+            esc(s.name) + ' (' + activeCount + ' đang giao)' +
+            '</option>'
+          );
+        })
+        .join('');
 
     var pickupOptions = state.pickupPoints
       .map(function (pk) {
@@ -475,7 +544,7 @@ window.AppViews.Orders = (function () {
     var ctaLabel = draft.scheduledTime
       ? 'Lưu đơn Đặt trước'
       : draft.orderType === 'ship'
-        ? 'Tạo đơn & chuyển Shipper'
+        ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
         : 'Tạo đơn Tại chỗ';
 
     return (
@@ -486,7 +555,7 @@ window.AppViews.Orders = (function () {
       '<div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">' +
       '<div class="row-between">' +
       '<strong style="font-size:15px">Thông tin nhận đơn</strong>' +
-      '<span class="badge badge-accent">Chuyển thẳng Shipper · Chỉ nhận VietQR</span>' +
+      '<span class="badge badge-accent">Trực đơn phân Shipper · VietQR</span>' +
       '</div>' +
       '<div class="grid-2">' +
       '<div class="field"><label class="field-label" for="ord-cust">Khách hàng *</label><input id="ord-cust" class="input" placeholder="Tên khách hàng" value="' + esc(draft.customerName) + '" /></div>' +
@@ -499,8 +568,8 @@ window.AppViews.Orders = (function () {
       '</div>' +
       '<div class="field">' +
       '<label class="field-label" for="ord-kpi-search">Người nhận KPI</label>' +
-      '<div style="display:flex;gap:6px">' +
-      '<input id="ord-kpi-search" class="input input-sm" style="width:110px" placeholder="Lọc tên" value="' + esc(draft.kpiSearch) + '" />' +
+      '<div class="kpi-picker-row">' +
+      '<input id="ord-kpi-search" class="input input-sm kpi-search-input" placeholder="Lọc tên" value="' + esc(draft.kpiSearch) + '" />' +
       '<select id="ord-kpi" class="select select-sm">' + kpiOptions + '</select>' +
       '</div>' +
       '</div>' +
@@ -548,9 +617,15 @@ window.AppViews.Orders = (function () {
             .join('') +
           '</div>' +
           '</div>' +
-          '<div class="field" style="max-width:220px">' +
+          '<div class="grid-2">' +
+          '<div class="field">' +
+          '<label class="field-label" for="ord-shipper">Phân công Shipper giao ngay</label>' +
+          '<select id="ord-shipper" class="select">' + draftShipperOptions + '</select>' +
+          '</div>' +
+          '<div class="field">' +
           '<label class="field-label" for="ord-sched">Hẹn giao (tuỳ chọn)</label>' +
-          '<input id="ord-sched" type="time" class="input input-sm" value="' + esc(draft.scheduledTime) + '" />' +
+          '<input id="ord-sched" type="time" class="input" value="' + esc(draft.scheduledTime) + '" />' +
+          '</div>' +
           '</div>' +
           '</div>'
         : '') +
@@ -560,7 +635,7 @@ window.AppViews.Orders = (function () {
       '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
       '<strong style="font-size:15px">Danh mục sản phẩm</strong>' +
-      '<div style="position:relative;width:220px">' +
+      '<div class="search-wrap">' +
       '<input id="cat-search" class="input input-sm" placeholder="Tìm sản phẩm" value="' + esc(catalogSearch) + '" />' +
       '</div>' +
       '</div>' +
@@ -628,13 +703,13 @@ window.AppViews.Orders = (function () {
       '<button type="button" class="chip ' + (queueTab === 'active' ? 'active' : '') + '" data-qtab="active">Đang xử lý (' + activeOrders.length + ')</button>' +
       '<button type="button" class="chip ' + (queueTab === 'scheduled' ? 'active' : '') + '" data-qtab="scheduled">Đặt trước (' + scheduledOrders.length + ')</button>' +
       '</div>' +
-      '<input id="queue-search" class="input input-sm" style="width:200px" placeholder="Tìm mã đơn, khách, SĐT" value="' + esc(queueSearch) + '" />' +
+      '<input id="queue-search" class="input input-sm search-input" placeholder="Tìm mã đơn, khách, SĐT" value="' + esc(queueSearch) + '" />' +
       '</div>' +
 
       (queueTab === 'active'
         ? '<div class="row-gap">' +
           '<button type="button" class="chip chip-sm ' + (queueFilter === 'all' ? 'active' : '') + '" data-qfilter="all">Tất cả (' + activeOrders.length + ')</button>' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'waiting_shipper' ? 'active' : '') + '" data-qfilter="waiting_shipper">Chờ shipper (' + statusCounts.waiting_shipper + ')</button>' +
+          '<button type="button" class="chip chip-sm ' + (queueFilter === 'waiting_shipper' ? 'active' : '') + '" data-qfilter="waiting_shipper">Chờ phân Shipper (' + statusCounts.waiting_shipper + ')</button>' +
           '<button type="button" class="chip chip-sm ' + (queueFilter === 'delivering' ? 'active' : '') + '" data-qfilter="delivering">Đang giao (' + (statusCounts.delivering + statusCounts.picked_up) + ')</button>' +
           '<button type="button" class="chip chip-sm ' + (queueFilter === 'counter_ready' ? 'active' : '') + '" data-qfilter="counter_ready">Tại quầy (' + statusCounts.counter_ready + ')</button>' +
           '</div>'
@@ -689,6 +764,13 @@ window.AppViews.Orders = (function () {
     if (pickupSel) {
       pickupSel.addEventListener('change', function (e) {
         draft.pickupPoint = e.target.value;
+      });
+    }
+    var shipperSel = root.querySelector('#ord-shipper');
+    if (shipperSel) {
+      shipperSel.addEventListener('change', function (e) {
+        draft.shipperId = e.target.value;
+        window.AppMain.render();
       });
     }
     var schedEl = root.querySelector('#ord-sched');
@@ -851,9 +933,22 @@ window.AppViews.Orders = (function () {
       });
     });
 
+    root.querySelectorAll('[data-assign-order-shipper]').forEach(function (sel) {
+      sel.addEventListener('change', function (e) {
+        var id = sel.getAttribute('data-assign-order-shipper');
+        var spId = e.target.value;
+        window.AppStore.assignOrderShipper(id, spId);
+        var sp = spId ? window.AppStore.getState().staff.find(function (s) { return s.id === spId; }) : null;
+        window.AppMain.toast(sp ? 'Đã phân công ' + sp.name + ' giao đơn ' + id : 'Đã gỡ phân công Shipper đơn ' + id);
+      });
+    });
+
     root.querySelectorAll('[data-to-shipper]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        window.AppStore.updateOrderStatus(btn.getAttribute('data-to-shipper'), 'waiting_shipper');
+        var id = btn.getAttribute('data-to-shipper');
+        var o = window.AppStore.getState().orders.find(function (x) { return x.id === id; });
+        var nextStatus = o && o.shipperId ? 'delivering' : 'waiting_shipper';
+        window.AppStore.updateOrderStatus(id, nextStatus);
       });
     });
 
@@ -896,6 +991,7 @@ window.AppViews.Orders = (function () {
     if (saveEdit) {
       saveEdit.addEventListener('click', function () {
         var edCreator = root.querySelector('#ed-creator');
+        var edShipper = root.querySelector('#ed-shipper');
         var patch = {
           customerName: root.querySelector('#ed-name').value.trim(),
           customerPhone: root.querySelector('#ed-phone').value.trim(),
@@ -906,6 +1002,9 @@ window.AppViews.Orders = (function () {
         };
         if (edCreator && edCreator.value) {
           patch.createdBy = edCreator.value;
+        }
+        if (edShipper) {
+          patch.shipperId = edShipper.value;
         }
         window.AppStore.updateOrderDetails(editingOrderId, patch);
         editingOrderId = null;

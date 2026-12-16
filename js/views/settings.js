@@ -197,12 +197,25 @@ window.AppViews.Settings = (function () {
     var esc = window.AppUtils.esc;
     var ic = window.AppIcons.icon;
     var cfg = state.settings;
+    var syncInfo = window.AppStore.getSyncStatus();
+    var syncBadgeCls = syncInfo.status === 'synced' ? 'badge-green' : syncInfo.status === 'error' ? 'badge-red' : 'badge-amber';
+    var shareUrl = window.AppStore.getShareSyncUrl();
 
     var bankOpts = window.AppSeedData.BANKS
       .map(function (b) {
         return '<option value="' + esc(b.id) + '"' + (cfg.bankId === b.id ? ' selected' : '') + '>' + esc(b.id + ' - ' + b.name) + '</option>';
       })
       .join('');
+
+    var supabaseSql =
+      'create table if not exists public.babaybite_state (\n' +
+      '  id text primary key,\n' +
+      '  data jsonb not null,\n' +
+      '  updated_at bigint not null default 0\n' +
+      ');\n' +
+      'alter table public.babaybite_state enable row level security;\n' +
+      'create policy "Allow anon read write" on public.babaybite_state\n' +
+      '  for all to anon using (true) with check (true);';
 
     return (
       '<div class="grid-2">' +
@@ -217,10 +230,8 @@ window.AppViews.Settings = (function () {
       '<button type="button" class="btn btn-primary" id="save-cfg-btn">' + ic('check') + ' Lưu cấu hình</button>' +
       '<button type="button" class="btn btn-secondary" id="preview-cfg-qr">' + ic('qr') + ' Xem trước QR</button>' +
       '</div>' +
-      '</div>' +
-
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
-      '<strong>Điểm lấy hàng & Kết nối nâng cao</strong>' +
+      '<div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px">' +
+      '<strong>Điểm lấy hàng</strong>' +
       '<div class="row-gap">' +
       '<input id="npk-name" class="input input-sm" style="flex:1" placeholder="Tên điểm lấy hàng mới" />' +
       '<button type="button" class="btn btn-sm btn-secondary" id="add-pk-btn">' + ic('plus') + ' Thêm</button>' +
@@ -230,11 +241,32 @@ window.AppViews.Settings = (function () {
         return '<span class="badge">' + esc(pk.name) + ' <button type="button" data-del-pk="' + esc(pk.id) + '">×</button></span>';
       }).join('') +
       '</div>' +
-      '<div class="field" style="margin-top:8px"><label class="field-label">Telegram Bot Token (tuỳ chọn)</label><input id="cfg-tg" type="password" class="input" placeholder="123456:ABC-DEF..." value="' + esc(cfg.telegramToken) + '" /></div>' +
-      '<div class="field"><label class="field-label">Supabase Project URL (tuỳ chọn)</label><input id="cfg-sb-url" class="input" placeholder="https://xxx.supabase.co" value="' + esc(cfg.supabaseUrl) + '" /></div>' +
-      '<div class="field"><label class="field-label">Supabase Anon Key (tuỳ chọn)</label><input id="cfg-sb-key" type="password" class="input" placeholder="eyJ..." value="' + esc(cfg.supabaseKey) + '" /></div>' +
+      '</div>' +
+      '</div>' +
+
+      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
+      '<div class="row-between">' +
+      '<strong>Đồng bộ Máy tính ↔ Điện thoại</strong>' +
+      '<span class="badge ' + syncBadgeCls + '"><span class="status-dot"></span>' + esc(syncInfo.label) + '</span>' +
+      '</div>' +
+      '<div class="muted" style="font-size:12px">' + esc(syncInfo.detail) + '</div>' +
+      '<div class="row-gap">' +
+      '<button type="button" class="btn btn-sm btn-primary" id="show-phone-qr">' + ic('qr') + ' QR mở trên điện thoại</button>' +
+      '<button type="button" class="btn btn-sm btn-secondary" id="force-sync-btn">' + ic('refresh') + ' Đồng bộ ngay</button>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label">Đường dẫn đồng bộ nhanh (mở trên điện thoại)</label>' +
+      '<input id="cfg-share-url" class="input input-sm mono" readonly value="' + esc(shareUrl) + '" />' +
+      '</div>' +
+      '<div class="field" style="padding-top:8px;border-top:1px solid var(--border)"><label class="field-label">Supabase Project URL (đồng bộ qua mạng 4G/Wi-Fi khác nhau)</label><input id="cfg-sb-url" class="input" placeholder="https://xxx.supabase.co" value="' + esc(cfg.supabaseUrl) + '" /></div>' +
+      '<div class="field"><label class="field-label">Supabase Anon Key</label><input id="cfg-sb-key" type="password" class="input" placeholder="eyJ..." value="' + esc(cfg.supabaseKey) + '" /></div>' +
+      '<details style="font-size:12px;color:var(--text-secondary)">' +
+      '<summary style="cursor:pointer;font-weight:500">SQL tạo bảng đồng bộ Supabase (chạy 1 lần trong SQL Editor)</summary>' +
+      '<pre class="mono" style="margin:8px 0 0;padding:10px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);overflow-x:auto;font-size:11px;white-space:pre-wrap">' + esc(supabaseSql) + '</pre>' +
+      '</details>' +
+      '<div class="field"><label class="field-label">Telegram Bot Token (tuỳ chọn)</label><input id="cfg-tg" type="password" class="input" placeholder="123456:ABC-DEF..." value="' + esc(cfg.telegramToken) + '" /></div>' +
       '<div class="row-between" style="padding-top:8px;border-top:1px solid var(--border)">' +
-      '<span class="muted" style="font-size:12px">Dữ liệu hiện lưu cục bộ trong trình duyệt</span>' +
+      '<span class="muted" style="font-size:12px">Khôi phục lại dữ liệu mẫu mặc định</span>' +
       '<button type="button" class="btn btn-sm btn-danger-outline" id="reset-demo-btn">' + ic('refresh') + ' Khôi phục dữ liệu mẫu</button>' +
       '</div>' +
       '</div>' +
@@ -257,7 +289,7 @@ window.AppViews.Settings = (function () {
       '<button type="button" class="chip ' + (subTab === 'products' ? 'active' : '') + '" data-stab="products">Sản phẩm & Tồn kho</button>' +
       '<button type="button" class="chip ' + (subTab === 'categories' ? 'active' : '') + '" data-stab="categories">Danh mục</button>' +
       '<button type="button" class="chip ' + (subTab === 'schedule' ? 'active' : '') + '" data-stab="schedule">Lịch ca & Phân công</button>' +
-      '<button type="button" class="chip ' + (subTab === 'general' ? 'active' : '') + '" data-stab="general">VietQR, Telegram & Kết nối</button>' +
+      '<button type="button" class="chip ' + (subTab === 'general' ? 'active' : '') + '" data-stab="general">VietQR & Đồng bộ PC/ĐT</button>' +
       '</div>' +
       bodyHtml
     );
@@ -501,7 +533,32 @@ window.AppViews.Settings = (function () {
         state.settings.supabaseUrl = root.querySelector('#cfg-sb-url').value.trim();
         state.settings.supabaseKey = root.querySelector('#cfg-sb-key').value.trim();
         window.AppStore.commit(actor, 'Cập nhật cấu hình hệ thống');
-        window.AppMain.toast('Đã lưu cấu hình');
+        window.AppStore.syncNow();
+        window.AppMain.toast('Đã lưu cấu hình và kiểm tra đồng bộ');
+      });
+    }
+    var showPhoneQr = root.querySelector('#show-phone-qr');
+    if (showPhoneQr) {
+      showPhoneQr.addEventListener('click', function () {
+        var syncInfo = window.AppStore.getSyncStatus();
+        window.AppMain.openQrModal({
+          mode: 'sync',
+          title: 'Quét QR để mở & đồng bộ trên điện thoại',
+          url: window.AppStore.getShareSyncUrl(),
+          subtitle: syncInfo.mode === 'cloud'
+            ? 'Điện thoại sẽ tự động nhận cấu hình Supabase và đồng bộ trực tiếp với máy tính.'
+            : syncInfo.mode === 'lan'
+              ? 'Kết nối điện thoại vào cùng mạng Wi-Fi với máy tính rồi quét mã này để đồng bộ trực tiếp.'
+              : 'Để đồng bộ khác mạng Wi-Fi, hãy nhập Supabase URL & Anon Key rồi lưu cấu hình trước khi quét.'
+        });
+      });
+    }
+    var forceSync = root.querySelector('#force-sync-btn');
+    if (forceSync) {
+      forceSync.addEventListener('click', function () {
+        window.AppStore.syncNow().then(function (info) {
+          window.AppMain.toast(info.label + ' — ' + info.detail);
+        });
       });
     }
     var previewQr = root.querySelector('#preview-cfg-qr');

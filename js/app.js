@@ -1,8 +1,6 @@
 window.AppMain = (function () {
   var rootEl = null;
   var mobileMenuOpen = false;
-  var helpOpen = false;
-  var helpTab = 'overview';
   var qrModal = null;
   var toasts = [];
 
@@ -45,63 +43,12 @@ window.AppMain = (function () {
       { id: 'delivery', label: 'Giao hàng', icon: 'truck', count: waitingShipCount, show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
       { id: 'unpaid', label: 'Đơn chưa thu tiền', icon: 'clock', count: unpaidShipCount, countVariant: 'red', show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
       { id: 'completed', label: 'Đơn đã hoàn thành', icon: 'check', count: completedCount, countVariant: 'green', show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
-      { id: 'staff_kpi', label: 'Nhân sự & KPI', icon: 'users', show: isAdmin || shiftRole === 'truong_ca' },
+      { id: 'staff_kpi', label: 'Nhân sự & KPI', icon: 'users', show: true },
       { id: 'reports', label: 'Báo cáo', icon: 'chart', show: isAdmin || shiftRole === 'truong_ca' },
       { id: 'leaderboard', label: 'Bảng xếp hạng', icon: 'trophy', show: true },
       { id: 'settings', label: 'Cài đặt', icon: 'settings', show: isAdmin }
     ];
     return all.filter(function (it) { return it.show; });
-  }
-
-  function renderHelpModal() {
-    if (!helpOpen) return '';
-    var esc = window.AppUtils.esc;
-    var ic = window.AppIcons.icon;
-
-    var body = '';
-    if (helpTab === 'overview') {
-      body =
-        '<p>Hệ thống quản lý bán hàng và điều phối giao nhận nội bộ với luồng xử lý rút gọn:</p>' +
-        '<ul>' +
-        '<li><strong>Chỉ thanh toán qua VietQR / Chuyển khoản:</strong> Không sử dụng tiền mặt.</li>' +
-        '<li><strong>Bỏ hẳn khâu Pha chế:</strong> Đơn giao hàng mới do Trực đơn tạo sẽ chuyển thẳng sang cột <strong>Chờ shipper</strong>.</li>' +
-        '<li><strong>Đồng bộ tức thời:</strong> Khi mở nhiều tab Trực đơn và Shipper trên cùng trình duyệt, thay đổi trạng thái cập nhật ngay lập tức.</li>' +
-        '</ul>';
-    } else if (helpTab === 'roles') {
-      body =
-        '<ul>' +
-        '<li><strong>Admin:</strong> Toàn quyền cấu hình hệ thống, nhân sự, sản phẩm, lịch ca và xoá đơn.</li>' +
-        '<li><strong>Trưởng ca:</strong> Giám sát ca trực, theo dõi Tổng quan, Nhân sự & KPI và Báo cáo.</li>' +
-        '<li><strong>Trực đơn:</strong> Nhận đơn, tạo mã VietQR và xác nhận đã thu; đơn giao hàng đẩy thẳng qua Shipper.</li>' +
-        '<li><strong>Shipper:</strong> Nhận đơn từ cột Chờ shipper để chuyển thẳng sang Đang giao, mở mã VietQR khi cần và chốt <em>Đã giao hàng và thu tiền</em> hoặc <em>Đã giao hàng và chưa thu tiền</em>.</li>' +
-        '</ul>';
-    } else {
-      body =
-        '<p><strong>Quy trình 4 bước cho đơn giao hàng:</strong></p>' +
-        '<ol>' +
-        '<li><strong>Trực đơn</strong> nhập thông tin khách, địa chỉ, sản phẩm và bấm <em>Tạo đơn & chuyển Shipper</em>.</li>' +
-        '<li>Đơn xuất hiện ngay ở cột <strong>Chờ shipper</strong> trong màn hình Giao hàng.</li>' +
-        '<li><strong>Shipper</strong> bấm <em>Nhận giao đơn</em> để chuyển thẳng sang cột <strong>Đang giao</strong>.</li>' +
-        '<li>Khi giao xong, Shipper chọn <em>Đã giao hàng và thu tiền</em> (tổng hợp vào mục <strong>Đơn đã hoàn thành</strong>) hoặc <em>Đã giao hàng và chưa thu tiền</em> (chuyển sang mục <strong>Đơn chưa thu tiền</strong> trên thanh menu để bấm <em>Đã thu</em> sau khi nhận tiền).</li>' +
-        '</ol>';
-    }
-
-    return (
-      '<div class="modal-backdrop" id="help-modal">' +
-      '<div class="modal-card modal-lg">' +
-      '<div class="modal-head">' +
-      '<h3 class="modal-title">Hướng dẫn sử dụng</h3>' +
-      '<button type="button" class="btn btn-sm btn-ghost" id="close-help">' + ic('x') + '</button>' +
-      '</div>' +
-      '<div class="subtabs" style="margin-bottom:14px">' +
-      '<button type="button" class="chip chip-sm ' + (helpTab === 'overview' ? 'active' : '') + '" data-htab="overview">Tổng quan</button>' +
-      '<button type="button" class="chip chip-sm ' + (helpTab === 'roles' ? 'active' : '') + '" data-htab="roles">Phân quyền (3 vai trò)</button>' +
-      '<button type="button" class="chip chip-sm ' + (helpTab === 'flow' ? 'active' : '') + '" data-htab="flow">Quy trình đơn hàng</button>' +
-      '</div>' +
-      '<div style="font-size:14px;line-height:1.6;color:var(--text-secondary)">' + body + '</div>' +
-      '</div>' +
-      '</div>'
-    );
   }
 
   function renderQrModal() {
@@ -110,6 +57,28 @@ window.AppMain = (function () {
     var utils = window.AppUtils;
     var esc = utils.esc;
     var ic = window.AppIcons.icon;
+
+    if (qrModal.mode === 'sync') {
+      var shareUrl = qrModal.url || window.AppStore.getShareSyncUrl();
+      var qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=' + encodeURIComponent(shareUrl);
+      return (
+        '<div class="modal-backdrop" id="qr-modal">' +
+        '<div class="modal-card" style="max-width:440px;text-align:center">' +
+        '<div class="modal-head">' +
+        '<h3 class="modal-title">' + esc(qrModal.title || 'Kết nối điện thoại') + '</h3>' +
+        '<button type="button" class="btn btn-sm btn-ghost" id="close-qr">' + ic('x') + '</button>' +
+        '</div>' +
+        '<img src="' + esc(qrImg) + '" alt="Mã QR kết nối điện thoại" style="width:240px;max-width:100%;border-radius:12px;border:1px solid var(--border);margin:0 auto 12px;display:block;background:#fff" />' +
+        (qrModal.subtitle ? '<p class="muted" style="font-size:13px;margin:0 0 10px">' + esc(qrModal.subtitle) + '</p>' : '') +
+        '<div style="display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);text-align:left">' +
+        '<input type="text" readonly class="input input-sm mono" id="sync-share-url-input" value="' + esc(shareUrl) + '" />' +
+        '<button type="button" class="btn btn-sm btn-primary" id="copy-sync-share-url" style="width:100%">Sao chép đường dẫn kết nối</button>' +
+        '</div>' +
+        '</div>' +
+        '</div>'
+      );
+    }
+
     var url = utils.buildVietQrUrl(state.settings, qrModal.amount, qrModal.addInfo);
 
     return (
@@ -190,7 +159,7 @@ window.AppMain = (function () {
     var shiftRole = window.AppStore.getUserShiftRole(user.id);
 
     // Non-admin off-shift guard
-    if (!isAdmin && shiftRole === 'off' && session.activeTab !== 'leaderboard') {
+    if (!isAdmin && shiftRole === 'off' && session.activeTab !== 'leaderboard' && session.activeTab !== 'staff_kpi') {
       rootEl.innerHTML =
         '<div class="offshift-wrap">' +
         '<div class="card offshift-card">' +
@@ -199,6 +168,7 @@ window.AppMain = (function () {
         '<p class="muted" style="margin:0">Tài khoản <strong>' + esc(user.name) + '</strong> hiện chưa được phân công vào ca đang hoạt động.</p>' +
         '<div class="row-gap">' +
         '<button type="button" class="btn btn-primary" id="off-check">' + ic('refresh') + ' Kiểm tra lại</button>' +
+        '<button type="button" class="btn btn-secondary" id="off-staff-kpi">' + ic('users') + ' Nhân sự & KPI</button>' +
         '<button type="button" class="btn btn-secondary" id="off-bxh">' + ic('trophy') + ' Bảng xếp hạng</button>' +
         '<button type="button" class="btn btn-danger-outline" id="off-logout">' + ic('logout') + ' Đăng xuất</button>' +
         '</div>' +
@@ -207,6 +177,9 @@ window.AppMain = (function () {
         renderToasts();
 
       rootEl.querySelector('#off-check').addEventListener('click', render);
+      rootEl.querySelector('#off-staff-kpi').addEventListener('click', function () {
+        window.AppStore.setTab('staff_kpi');
+      });
       rootEl.querySelector('#off-bxh').addEventListener('click', function () {
         window.AppStore.setTab('leaderboard');
       });
@@ -224,6 +197,10 @@ window.AppMain = (function () {
 
     var activeNavObj = navItems.find(function (n) { return n.id === activeTab; }) || { label: state.brandName };
     var roleText = isAdmin ? 'Admin' : utils.roleLabel(shiftRole);
+    var syncInfo = window.AppStore.getSyncStatus();
+    var syncBadgeCls = syncInfo.status === 'synced' ? 'badge-green' : syncInfo.status === 'error' ? 'badge-red' : 'badge-amber';
+    var syncDotColor = syncInfo.status === 'synced' ? 'var(--green)' : syncInfo.status === 'error' ? 'var(--red)' : 'var(--amber)';
+    var syncShortLabel = syncInfo.mode === 'cloud' ? 'Cloud' : syncInfo.mode === 'lan' ? 'LAN' : 'Cục bộ';
 
     var navHtml = navItems
       .map(function (it) {
@@ -263,7 +240,7 @@ window.AppMain = (function () {
       '<div class="avatar">' + esc(utils.initials(user.name)) + '</div>' +
       '<div style="min-width:0"><div class="sidebar-user-name">' + esc(user.name) + '</div><div class="sidebar-user-role">' + esc(roleText) + '</div></div>' +
       '</div>' +
-      '<div class="sidebar-online"><span class="status-dot" style="color:var(--green)"></span><span>Đồng bộ trực tiếp đang bật</span></div>' +
+      '<div class="sidebar-online" title="' + esc(syncInfo.detail) + '"><span class="status-dot" style="color:' + syncDotColor + '"></span><span>' + esc(syncInfo.label) + '</span></div>' +
       '</div>' +
 
       '<nav class="sidebar-nav">' + navHtml + '</nav>' +
@@ -280,22 +257,20 @@ window.AppMain = (function () {
       '<div class="main-col">' +
       '<header class="topbar">' +
       '<div class="topbar-left">' +
-      '<button type="button" class="btn btn-sm btn-secondary topbar-menu-btn" id="open-menu">' + ic('menu') + '</button>' +
-      '<div><h1 class="topbar-title">' + esc(activeNavObj.label) + '</h1>' +
-      '<div class="topbar-sub">Trực đơn chuyển thẳng Shipper · Thanh toán VietQR</div></div>' +
+      '<button type="button" class="btn btn-sm btn-secondary topbar-menu-btn" id="open-menu" aria-label="Mở menu">' + ic('menu') + '</button>' +
+      '<div class="topbar-heading"><h1 class="topbar-title">' + esc(activeNavObj.label) + '</h1>' +
+      '<div class="topbar-sub">Trực đơn phân Shipper · Thanh toán VietQR</div></div>' +
       '</div>' +
       '<div class="topbar-right">' +
-      '<span class="badge badge-green"><span class="status-dot"></span>Realtime</span>' +
-      '<span class="badge mono">' + utils.nowTimeStr() + ' · ' + utils.formatDateVi(utils.todayIso()) + '</span>' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="toggle-sound">' + ic(session.soundOn ? 'volume' : 'volumeMute') + ' Âm thanh</button>' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="toggle-notify">' + ic('bell') + (session.notifyOn ? ' Thông báo' : ' Tắt thông báo') + '</button>' +
+      '<button type="button" class="badge ' + syncBadgeCls + ' topbar-sync-btn" id="manual-sync-btn" title="' + esc(syncInfo.detail) + ' · Bấm để đồng bộ ngay"><span class="status-dot"></span>' + esc(syncShortLabel) + '</button>' +
+      '<span class="badge mono topbar-clock">' + utils.nowTimeStr() + ' · ' + utils.formatDateVi(utils.todayIso()) + '</span>' +
+      '<button type="button" class="btn btn-sm btn-secondary topbar-action-btn" id="toggle-sound" aria-label="Âm thanh">' + ic(session.soundOn ? 'volume' : 'volumeMute') + '<span class="topbar-btn-label"> Âm thanh</span></button>' +
+      '<button type="button" class="btn btn-sm btn-secondary topbar-action-btn" id="toggle-notify" aria-label="Thông báo">' + ic('bell') + '<span class="topbar-btn-label">' + (session.notifyOn ? ' Thông báo' : ' Tắt thông báo') + '</span></button>' +
       '</div>' +
       '</header>' +
       '<main class="page-content" id="page-content">' + viewHtml + '</main>' +
       '</div>' +
       '</div>' +
-      '<button type="button" class="help-fab" id="open-help" aria-label="Hướng dẫn sử dụng">' + ic('help', 'icon-lg') + '</button>' +
-      renderHelpModal() +
       renderQrModal() +
       renderToasts();
 
@@ -351,35 +326,14 @@ window.AppMain = (function () {
       });
     }
 
-    var openHelp = rootEl.querySelector('#open-help');
-    if (openHelp) {
-      openHelp.addEventListener('click', function () {
-        helpOpen = true;
-        render();
+    var syncBtn = rootEl.querySelector('#manual-sync-btn');
+    if (syncBtn) {
+      syncBtn.addEventListener('click', function () {
+        window.AppStore.syncNow().then(function (info) {
+          toast(info.label + ' — ' + info.detail);
+        });
       });
     }
-    var closeHelp = rootEl.querySelector('#close-help');
-    var helpModalEl = rootEl.querySelector('#help-modal');
-    if (closeHelp) {
-      closeHelp.addEventListener('click', function () {
-        helpOpen = false;
-        render();
-      });
-    }
-    if (helpModalEl) {
-      helpModalEl.addEventListener('click', function (e) {
-        if (e.target === helpModalEl) {
-          helpOpen = false;
-          render();
-        }
-      });
-    }
-    rootEl.querySelectorAll('[data-htab]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        helpTab = btn.getAttribute('data-htab');
-        render();
-      });
-    });
 
     var closeQr = rootEl.querySelector('#close-qr');
     var qrModalEl = rootEl.querySelector('#qr-modal');
@@ -394,6 +348,26 @@ window.AppMain = (function () {
         if (e.target === qrModalEl) {
           qrModal = null;
           render();
+        }
+      });
+    }
+    var copySyncBtn = rootEl.querySelector('#copy-sync-share-url');
+    if (copySyncBtn) {
+      copySyncBtn.addEventListener('click', function () {
+        var inp = rootEl.querySelector('#sync-share-url-input');
+        if (inp) {
+          inp.select();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(inp.value).then(function () {
+              toast('Đã sao chép đường dẫn kết nối điện thoại');
+            }).catch(function () {
+              document.execCommand('copy');
+              toast('Đã sao chép đường dẫn kết nối điện thoại');
+            });
+          } else {
+            document.execCommand('copy');
+            toast('Đã sao chép đường dẫn kết nối điện thoại');
+          }
         }
       });
     }

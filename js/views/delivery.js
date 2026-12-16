@@ -6,21 +6,17 @@ window.AppViews.Delivery = (function () {
   var selectedShippers = {};
 
   function getActiveShiftShippers() {
-    var state = window.AppStore.getState();
-    var today = window.AppUtils.todayIso();
-    var shift = window.AppStore.getActiveShift();
-    var dayMap = (state.schedule && state.schedule[today]) || {};
-    var ids = (dayMap[shift.id] && dayMap[shift.id].shipper) || [];
-    var scheduled = state.staff.filter(function (s) {
-      return s.active && ids.indexOf(s.id) !== -1;
-    });
-    if (scheduled.length) return scheduled;
-    return state.staff.filter(function (s) {
-      return s.active && !s.isAdmin;
-    });
+    return window.AppStore.getActiveShiftShippers();
   }
 
-  function renderLaneCard(o, shippers) {
+  function canAssignShipper() {
+    var user = window.AppStore.getCurrentUser();
+    var isAdmin = window.AppStore.isAdminView();
+    var shiftRole = user ? window.AppStore.getUserShiftRole(user.id) : 'off';
+    return isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don';
+  }
+
+  function renderLaneCard(o, shippers, allowAssign) {
     var state = window.AppStore.getState();
     var user = window.AppStore.getCurrentUser();
     var utils = window.AppUtils;
@@ -32,7 +28,7 @@ window.AppViews.Delivery = (function () {
       return s.id === o.shipperId;
     });
 
-    var defaultShipperId = selectedShippers[o.id] || (user && shippers.some(function (s) { return s.id === user.id; }) ? user.id : (shippers[0] ? shippers[0].id : ''));
+    var defaultShipperId = selectedShippers[o.id] || (shippers[0] ? shippers[0].id : '');
     selectedShippers[o.id] = defaultShipperId;
 
     var shipperOptions = shippers
@@ -47,26 +43,42 @@ window.AppViews.Delivery = (function () {
       })
       .join(', ');
 
+    var canActOnDelivering = allowAssign || !o.shipperId || (user && o.shipperId === user.id);
+
     var actionHtml = '';
     if (o.status === 'waiting_shipper') {
-      actionHtml =
-        '<div style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border)">' +
-        '<select class="select select-sm" data-pick-shipper="' + esc(o.id) + '">' + shipperOptions + '</select>' +
-        '<div class="row-gap">' +
-        '<button type="button" class="btn btn-sm btn-primary" style="flex:1" data-claim-order="' + esc(o.id) + '">' + ic('truck') + ' Nhận giao đơn</button>' +
-        '<button type="button" class="btn btn-sm btn-secondary" data-ship-qr="' + esc(o.id) + '" title="Xem mã VietQR">' + ic('qr') + '</button>' +
-        '</div>' +
-        '</div>';
+      if (allowAssign) {
+        actionHtml =
+          '<div style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border)">' +
+          '<select class="select select-sm" data-pick-shipper="' + esc(o.id) + '">' + shipperOptions + '</select>' +
+          '<div class="row-gap">' +
+          '<button type="button" class="btn btn-sm btn-primary" style="flex:1" data-claim-order="' + esc(o.id) + '">' + ic('truck') + ' Phân công Shipper</button>' +
+          '<button type="button" class="btn btn-sm btn-secondary" data-ship-qr="' + esc(o.id) + '" title="Xem mã VietQR">' + ic('qr') + '</button>' +
+          '</div>' +
+          '</div>';
+      } else {
+        actionHtml =
+          '<div class="row-between" style="padding-top:8px;border-top:1px solid var(--border)">' +
+          '<span class="badge badge-amber">Chờ Trực đơn phân công</span>' +
+          '</div>';
+      }
     } else if (o.status === 'delivering' || o.status === 'picked_up') {
-      actionHtml =
-        '<div style="display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--border)">' +
-        '<button type="button" class="btn btn-sm btn-green" style="width:100%" data-finish-paid="' + esc(o.id) + '">' + ic('check') + ' Đã giao hàng và thu tiền</button>' +
-        '<button type="button" class="btn btn-sm btn-red" style="width:100%" data-finish-unpaid="' + esc(o.id) + '">' + ic('check') + ' Đã giao hàng và chưa thu tiền</button>' +
-        '<div class="row-gap">' +
-        '<button type="button" class="btn btn-sm btn-secondary" style="flex:1" data-ship-qr="' + esc(o.id) + '" title="Xem mã VietQR">' + ic('qr') + ' Mã VietQR</button>' +
-        '<button type="button" class="btn btn-sm btn-danger-outline" data-return-order="' + esc(o.id) + '">Hoàn</button>' +
-        '</div>' +
-        '</div>';
+      if (canActOnDelivering) {
+        actionHtml =
+          '<div style="display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--border)">' +
+          '<button type="button" class="btn btn-sm btn-green" style="width:100%" data-finish-paid="' + esc(o.id) + '">' + ic('check') + ' Đã giao hàng và thu tiền</button>' +
+          '<button type="button" class="btn btn-sm btn-red" style="width:100%" data-finish-unpaid="' + esc(o.id) + '">' + ic('check') + ' Đã giao hàng và chưa thu tiền</button>' +
+          '<div class="row-gap">' +
+          '<button type="button" class="btn btn-sm btn-secondary" style="flex:1" data-ship-qr="' + esc(o.id) + '" title="Xem mã VietQR">' + ic('qr') + ' Mã VietQR</button>' +
+          '<button type="button" class="btn btn-sm btn-danger-outline" data-return-order="' + esc(o.id) + '">Hoàn</button>' +
+          '</div>' +
+          '</div>';
+      } else {
+        actionHtml =
+          '<div class="row-between" style="padding-top:8px;border-top:1px solid var(--border)">' +
+          '<span class="badge">Đã phân cho ' + esc(assigned ? assigned.name : 'Shipper khác') + '</span>' +
+          '</div>';
+      }
     }
 
     return (
@@ -100,10 +112,17 @@ window.AppViews.Delivery = (function () {
     var ic = window.AppIcons.icon;
     var shift = window.AppStore.getActiveShift();
     var shippers = getActiveShiftShippers();
+    var allowAssign = canAssignShipper();
 
     var shipOrders = state.orders.filter(function (o) {
       if (o.orderType !== 'ship') return false;
-      if (onlyMine && user && o.shipperId && o.shipperId !== user.id) return false;
+      if (onlyMine && user) {
+        if (!allowAssign) {
+          if (o.shipperId !== user.id) return false;
+        } else if (o.shipperId && o.shipperId !== user.id) {
+          return false;
+        }
+      }
       return true;
     });
 
@@ -132,7 +151,11 @@ window.AppViews.Delivery = (function () {
       '<div class="row-between">' +
       '<div>' +
       '<strong style="font-size:15px">Điều phối Giao hàng (Shipper)</strong>' +
-      '<div class="muted" style="font-size:13px">Đơn từ Trực đơn chuyển thẳng vào cột Chờ shipper · Thanh toán qua VietQR</div>' +
+      '<div class="muted" style="font-size:13px">' +
+      (allowAssign
+        ? 'Trực đơn phân công trực tiếp cho Shipper · Thanh toán qua VietQR'
+        : 'Đơn hàng được Trực đơn phân công trực tiếp · Shipper chỉ xác nhận giao & thu tiền') +
+      '</div>' +
       '</div>' +
       '<div class="row-gap">' +
       '<span class="badge badge-blue">' + ic('clock') + ' ' + esc(shift.name) + ' (' + esc(shift.start) + ' - ' + esc(shift.end) + ')</span>' +
@@ -155,12 +178,12 @@ window.AppViews.Delivery = (function () {
       '</div>' +
 
       '<div class="delivery-lanes">' +
-      '<div class="lane"><div class="lane-head"><span class="lane-title">Chờ shipper</span><span class="badge badge-accent mono">' + waiting.length + '</span></div>' +
-      (waiting.length ? waiting.map(function (o) { return renderLaneCard(o, shippers); }).join('') : '<p class="muted" style="font-size:13px">Chưa có đơn chờ</p>') +
+      '<div class="lane"><div class="lane-head"><span class="lane-title">Chờ phân Shipper</span><span class="badge badge-accent mono">' + waiting.length + '</span></div>' +
+      (waiting.length ? waiting.map(function (o) { return renderLaneCard(o, shippers, allowAssign); }).join('') : '<p class="muted" style="font-size:13px">Chưa có đơn chờ phân công</p>') +
       '</div>' +
 
       '<div class="lane"><div class="lane-head"><span class="lane-title">Đang giao</span><span class="badge badge-amber mono">' + delivering.length + '</span></div>' +
-      (delivering.length ? delivering.map(function (o) { return renderLaneCard(o, shippers); }).join('') : '<p class="muted" style="font-size:13px">Trống</p>') +
+      (delivering.length ? delivering.map(function (o) { return renderLaneCard(o, shippers, allowAssign); }).join('') : '<p class="muted" style="font-size:13px">Trống</p>') +
       '</div>' +
       '</div>'
     );
@@ -331,7 +354,7 @@ window.AppViews.Delivery = (function () {
       '<div class="muted" style="font-size:13px">Tổng hợp toàn bộ đơn hàng đã giao thành công và đã xác nhận thu tiền</div>' +
       '</div>' +
       '<div class="row-gap">' +
-      '<input id="completed-search" class="input input-sm" style="width:200px" placeholder="Tìm mã đơn, khách, SĐT" value="' + esc(completedSearch) + '" />' +
+      '<input id="completed-search" class="input input-sm search-input" placeholder="Tìm mã đơn, khách, SĐT" value="' + esc(completedSearch) + '" />' +
       '<button type="button" class="chip ' + (onlyMine ? 'active' : '') + '" id="toggle-mine-completed">' +
       ic('users') + (onlyMine ? ' Đang lọc: Đơn của tôi' : ' Tất cả đơn hoàn thành') +
       '</button>' +
@@ -380,14 +403,19 @@ window.AppViews.Delivery = (function () {
 
     root.querySelectorAll('[data-claim-order]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (!canAssignShipper()) {
+          window.AppMain.toast('Chỉ Trực đơn / Trưởng ca / Admin mới được phân công Shipper');
+          return;
+        }
         var id = btn.getAttribute('data-claim-order');
         var shipperId = selectedShippers[id] || '';
         if (!shipperId) {
-          window.AppMain.toast('Vui lòng chọn shipper nhận đơn');
+          window.AppMain.toast('Vui lòng chọn shipper để phân công');
           return;
         }
-        window.AppStore.updateOrderStatus(id, 'delivering', { shipperId: shipperId });
-        window.AppMain.toast('Shipper đã nhận giao đơn ' + id);
+        window.AppStore.assignOrderShipper(id, shipperId);
+        var sp = window.AppStore.getState().staff.find(function (s) { return s.id === shipperId; });
+        window.AppMain.toast('Đã phân công ' + (sp ? sp.name : 'Shipper') + ' giao đơn ' + id);
       });
     });
 
