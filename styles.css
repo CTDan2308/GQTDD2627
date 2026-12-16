@@ -1199,6 +1199,27 @@ tbody tr:hover .btn-ghost {
   gap: 16px;
 }
 
+.sched-time-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sched-time-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sched-clear-btn {
+  flex-shrink: 0;
+  padding: 0 8px;
+}
+
+input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.8;
+}
+
 .catalog-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));

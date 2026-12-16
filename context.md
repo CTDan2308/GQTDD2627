@@ -26,6 +26,7 @@
 
 | Mốc thời gian | Người sửa (Distributor) | Nội dung sửa |
 |---|---|---|
+| 2026-12-16 23:06 (UTC+7) | ngoctram-lab (Antigravity) | Sửa lỗi không chọn được giờ hẹn giao ở màn `Trực đơn`: chặn `setSyncStatus` re-render toàn trang mỗi 1.5s do `lastSyncAt` thay đổi (`js/store.js`); bỏ re-render khi đang chọn giờ `#ord-sched`, thêm nút xoá giờ hẹn và chip chọn nhanh `+30 phút` / `+1 giờ` / `+2 giờ`, nâng cấp `#ed-sched` sang `type="time"` (`js/views/orders.js`, `styles.css`, `index.html`, `context.md`). |
 | 2026-12-16 22:39 (UTC+7) | ngoctram-lab (Antigravity) | Gắn sẵn cấu hình Supabase Cloud (`https://xcljtypacuzhihqccjhf.supabase.co` + publishable key) vào `DEFAULT_CLOUD_SYNC`, tự chuẩn hoá URL `/rest/v1`, hiển thị chi tiết mã lỗi PostgREST, bổ sung `GRANT` trong SQL mẫu và deploy lên nhánh `main` (`js/store.js`, `js/views/settings.js`, `index.html`, `context.md`). |
 | 2026-12-16 22:07 (UTC+7) | ngoctram-lab (Antigravity) | Deploy/push toàn bộ cập nhật mới lên nhánh `main` (đồng bộ đa thiết bị chống ghi đè + hỗ trợ Supabase publishable key, nút Lưu & Kết nối Supabase, hiệu ứng hover cam đậm, bộ font `Plus Jakarta Sans` + `Be Vietnam Pro` và logo `Baloo 2` cho **BaBayBite**; `index.html`, `styles.css`, `js/store.js`, `js/views/settings.js`, `context.md`). |
 | 2026-12-16 21:54 (UTC+7) | ngoctram-lab (Antigravity) | Thêm nút **Lưu & Kết nối Supabase** ngay dưới 2 ô nhập URL/Key trong `Cài đặt → VietQR & Đồng bộ PC/ĐT` kèm thông báo trạng thái kết nối trực tiếp (`js/views/settings.js`, `index.html`). |

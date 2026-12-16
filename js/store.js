@@ -192,7 +192,9 @@ window.AppStore = (function () {
     Object.keys(patch).forEach(function (k) {
       if (syncStatus[k] !== patch[k]) {
         syncStatus[k] = patch[k];
-        changed = true;
+        if (k !== 'lastSyncAt') {
+          changed = true;
+        }
       }
     });
     if (changed) emit();

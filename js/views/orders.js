@@ -343,7 +343,11 @@ window.AppViews.Orders = (function () {
       '<div class="field"><label class="field-label">Địa chỉ giao</label><input id="ed-addr" class="input" value="' + esc(o.address) + '" /></div>' +
       '<div class="grid-2">' +
       '<div class="field"><label class="field-label">Phí ship (đ)</label><input id="ed-ship" type="number" min="0" step="1000" class="input" value="' + Number(o.shipFee || 0) + '" /></div>' +
-      '<div class="field"><label class="field-label">Hẹn giao (HH:MM)</label><input id="ed-sched" class="input" placeholder="14:30" value="' + esc(o.scheduledTime) + '" /></div>' +
+      '<div class="field"><label class="field-label" for="ed-sched">Hẹn giao (HH:MM)</label>' +
+      '<div class="sched-time-row">' +
+      '<input id="ed-sched" type="time" class="input" value="' + esc(o.scheduledTime) + '" />' +
+      '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-ed-sched" title="Xoá giờ hẹn giao"' + (o.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
+      '</div></div>' +
       '</div>' +
       '<div class="field"><label class="field-label">Ghi chú đơn</label><textarea id="ed-note" class="textarea">' + esc(o.note) + '</textarea></div>' +
       '<div class="row-gap" style="justify-content:flex-end;margin-top:8px">' +
@@ -542,7 +546,7 @@ window.AppViews.Orders = (function () {
     };
 
     var ctaLabel = draft.scheduledTime
-      ? 'Lưu đơn Đặt trước'
+      ? 'Lưu đơn Đặt trước (' + draft.scheduledTime + ')'
       : draft.orderType === 'ship'
         ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
         : 'Tạo đơn Tại chỗ';
@@ -624,7 +628,15 @@ window.AppViews.Orders = (function () {
           '</div>' +
           '<div class="field">' +
           '<label class="field-label" for="ord-sched">Hẹn giao (tuỳ chọn)</label>' +
+          '<div class="sched-time-row">' +
           '<input id="ord-sched" type="time" class="input" value="' + esc(draft.scheduledTime) + '" />' +
+          '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-sched-btn" title="Xoá giờ hẹn giao"' + (draft.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
+          '</div>' +
+          '<div class="row-gap" style="margin-top:4px">' +
+          '<button type="button" class="chip chip-sm" data-quick-sched="30">+30 phút</button>' +
+          '<button type="button" class="chip chip-sm" data-quick-sched="60">+1 giờ</button>' +
+          '<button type="button" class="chip chip-sm" data-quick-sched="120">+2 giờ</button>' +
+          '</div>' +
           '</div>' +
           '</div>' +
           '</div>'
@@ -774,12 +786,51 @@ window.AppViews.Orders = (function () {
       });
     }
     var schedEl = root.querySelector('#ord-sched');
+    var clearSchedBtn = root.querySelector('#clear-sched-btn');
+    var updateSchedUi = function () {
+      if (clearSchedBtn) {
+        clearSchedBtn.style.display = draft.scheduledTime ? '' : 'none';
+      }
+      var btn = root.querySelector('#submit-order');
+      if (btn) {
+        var total = window.AppUtils.calcOrderTotal(draft);
+        var ctaLabel = draft.scheduledTime
+          ? 'Lưu đơn Đặt trước (' + draft.scheduledTime + ')'
+          : draft.orderType === 'ship'
+            ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
+            : 'Tạo đơn Tại chỗ';
+        btn.innerHTML =
+          window.AppIcons.icon(draft.orderType === 'ship' ? 'truck' : 'check') +
+          ' ' + window.AppUtils.esc(ctaLabel) +
+          (total > 0 ? ' · ' + window.AppUtils.formatVnd(total) : '');
+      }
+    };
     if (schedEl) {
-      schedEl.addEventListener('change', function (e) {
-        draft.scheduledTime = e.target.value;
-        window.AppMain.render();
+      var onSchedChange = function (e) {
+        draft.scheduledTime = e.target.value || '';
+        updateSchedUi();
+      };
+      schedEl.addEventListener('input', onSchedChange);
+      schedEl.addEventListener('change', onSchedChange);
+    }
+    if (clearSchedBtn) {
+      clearSchedBtn.addEventListener('click', function () {
+        draft.scheduledTime = '';
+        if (schedEl) schedEl.value = '';
+        updateSchedUi();
       });
     }
+    root.querySelectorAll('[data-quick-sched]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mins = Number(btn.getAttribute('data-quick-sched')) || 30;
+        var dt = new Date(Date.now() + mins * 60000);
+        var hh = String(dt.getHours()).padStart(2, '0');
+        var mm = String(dt.getMinutes()).padStart(2, '0');
+        draft.scheduledTime = hh + ':' + mm;
+        if (schedEl) schedEl.value = draft.scheduledTime;
+        updateSchedUi();
+      });
+    });
 
     root.querySelectorAll('[data-order-type]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -986,6 +1037,20 @@ window.AppViews.Orders = (function () {
     var cancelEditBtn = root.querySelector('#cancel-edit-order');
     if (closeBtn) closeBtn.addEventListener('click', closeEdit);
     if (cancelEditBtn) cancelEditBtn.addEventListener('click', closeEdit);
+
+    var edSchedEl = root.querySelector('#ed-sched');
+    var clearEdSchedBtn = root.querySelector('#clear-ed-sched');
+    if (edSchedEl && clearEdSchedBtn) {
+      var syncEdSched = function () {
+        clearEdSchedBtn.style.display = edSchedEl.value ? '' : 'none';
+      };
+      edSchedEl.addEventListener('input', syncEdSched);
+      edSchedEl.addEventListener('change', syncEdSched);
+      clearEdSchedBtn.addEventListener('click', function () {
+        edSchedEl.value = '';
+        syncEdSched();
+      });
+    }
 
     var saveEdit = root.querySelector('#save-edit-order');
     if (saveEdit) {
