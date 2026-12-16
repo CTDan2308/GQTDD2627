@@ -213,9 +213,12 @@ window.AppViews.Settings = (function () {
       '  data jsonb not null,\n' +
       '  updated_at bigint not null default 0\n' +
       ');\n' +
+      'grant usage on schema public to anon, authenticated;\n' +
+      'grant select, insert, update on table public.babaybite_state to anon, authenticated;\n' +
       'alter table public.babaybite_state enable row level security;\n' +
+      'drop policy if exists "Allow anon read write" on public.babaybite_state;\n' +
       'create policy "Allow anon read write" on public.babaybite_state\n' +
-      '  for all to anon using (true) with check (true);';
+      '  for all to anon, authenticated using (true) with check (true);';
 
     return (
       '<div class="grid-2">' +

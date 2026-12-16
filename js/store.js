@@ -6,12 +6,19 @@ window.AppStore = (function () {
   var SUPABASE_ROW_ID = 'main';
   var POLL_INTERVAL_MS = 1500;
 
-  // Optional baked-in cloud sync defaults so ALL devices sync automatically with zero setup.
-  // Populate with Supabase Project URL & Anon Key to enable global cross-network sync.
+  // Baked-in cloud sync defaults so ALL devices sync automatically across any network (4G/Wi-Fi).
   var DEFAULT_CLOUD_SYNC = {
-    supabaseUrl: '',
-    supabaseKey: ''
+    supabaseUrl: 'https://xcljtypacuzhihqccjhf.supabase.co',
+    supabaseKey: 'sb_publishable_keEwxZbgVJ5CikUHFyhbrg_uDKETzMt'
   };
+
+  function normalizeSupabaseUrl(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/rest\/v1$/i, '')
+      .replace(/\/+$/, '');
+  }
 
   var channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('gqtdd_pos_sync') : null;
 
@@ -44,7 +51,7 @@ window.AppStore = (function () {
   function saveSyncCfg(url, key) {
     try {
       localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({
-        supabaseUrl: String(url || '').trim().replace(/\/+$/, ''),
+        supabaseUrl: normalizeSupabaseUrl(url),
         supabaseKey: String(key || '').trim()
       }));
     } catch (e) {
@@ -65,7 +72,7 @@ window.AppStore = (function () {
           window.history.replaceState(null, '', window.location.pathname + window.location.search);
         }
         return {
-          supabaseUrl: String(parsed.u).trim().replace(/\/+$/, ''),
+          supabaseUrl: normalizeSupabaseUrl(parsed.u),
           supabaseKey: String(parsed.k).trim()
         };
       }
@@ -81,14 +88,16 @@ window.AppStore = (function () {
     if (!target.settings) target.settings = {};
     var savedCfg = loadSyncCfg();
     if (importedSync) {
-      target.settings.supabaseUrl = importedSync.supabaseUrl;
+      target.settings.supabaseUrl = normalizeSupabaseUrl(importedSync.supabaseUrl);
       target.settings.supabaseKey = importedSync.supabaseKey;
     } else if (!target.settings.supabaseUrl && savedCfg.supabaseUrl) {
-      target.settings.supabaseUrl = savedCfg.supabaseUrl;
+      target.settings.supabaseUrl = normalizeSupabaseUrl(savedCfg.supabaseUrl);
       target.settings.supabaseKey = savedCfg.supabaseKey || '';
     } else if (!target.settings.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseKey) {
-      target.settings.supabaseUrl = DEFAULT_CLOUD_SYNC.supabaseUrl;
+      target.settings.supabaseUrl = normalizeSupabaseUrl(DEFAULT_CLOUD_SYNC.supabaseUrl);
       target.settings.supabaseKey = DEFAULT_CLOUD_SYNC.supabaseKey;
+    } else if (target.settings.supabaseUrl) {
+      target.settings.supabaseUrl = normalizeSupabaseUrl(target.settings.supabaseUrl);
     }
     if (!target.deletedOrders) target.deletedOrders = {};
     if (!target.updatedAt) target.updatedAt = 0;
@@ -162,16 +171,16 @@ window.AppStore = (function () {
 
   function getSupabaseConfig() {
     var cfg = state.settings || {};
-    var url = String(cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
+    var url = normalizeSupabaseUrl(cfg.supabaseUrl);
     var key = String(cfg.supabaseKey || '').trim();
     if (url && key) return { url: url, key: key };
     var cached = loadSyncCfg();
     if (cached.supabaseUrl && cached.supabaseKey) {
-      return { url: cached.supabaseUrl, key: cached.supabaseKey };
+      return { url: normalizeSupabaseUrl(cached.supabaseUrl), key: cached.supabaseKey };
     }
     if (DEFAULT_CLOUD_SYNC.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseKey) {
       return {
-        url: DEFAULT_CLOUD_SYNC.supabaseUrl.trim().replace(/\/+$/, ''),
+        url: normalizeSupabaseUrl(DEFAULT_CLOUD_SYNC.supabaseUrl),
         key: DEFAULT_CLOUD_SYNC.supabaseKey.trim()
       };
     }
@@ -323,6 +332,21 @@ window.AppStore = (function () {
     return h;
   }
 
+  function readHttpError(res) {
+    return res.text().then(function (txt) {
+      var msg = 'HTTP ' + res.status;
+      try {
+        var j = JSON.parse(txt);
+        if (j && (j.message || j.error || j.hint)) {
+          msg += ': ' + [j.code, j.message || j.error, j.hint].filter(Boolean).join(' · ');
+        }
+      } catch (e) {
+        if (txt) msg += ': ' + txt.slice(0, 120);
+      }
+      throw new Error(msg);
+    });
+  }
+
   function fetchSupabaseRow(sb) {
     var endpoint = sb.url + '/rest/v1/' + SUPABASE_TABLE + '?id=eq.' + encodeURIComponent(SUPABASE_ROW_ID) + '&select=data,updated_at';
     return fetch(endpoint, {
@@ -330,7 +354,7 @@ window.AppStore = (function () {
       cache: 'no-store',
       headers: supabaseHeaders(sb.key)
     }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) return readHttpError(res);
       return res.json();
     }).then(function (rows) {
       if (Array.isArray(rows) && rows.length && rows[0] && rows[0].data) {
@@ -357,7 +381,7 @@ window.AppStore = (function () {
         headers: supabaseHeaders(sb.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify(payload)
       }).then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!res.ok) return readHttpError(res);
         setSyncStatus({
           mode: 'cloud',
           status: 'synced',
