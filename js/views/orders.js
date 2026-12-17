@@ -6,9 +6,7 @@ window.AppViews.Orders = (function () {
     customerPhone: '',
     createdBy: '',
     kpiStaffId: '',
-    kpiSearch: '',
     orderType: 'ship',
-    pickupPoint: 'Quầy Sảnh Tòa A',
     address: '',
     shipFee: 0,
     shipperId: '',
@@ -58,9 +56,6 @@ window.AppViews.Orders = (function () {
 
     if (!draft.kpiStaffId && user) {
       draft.kpiStaffId = user.id;
-    }
-    if (!draft.pickupPoint && state.pickupPoints.length) {
-      draft.pickupPoint = state.pickupPoints[0].name;
     }
   }
 
@@ -115,9 +110,7 @@ window.AppViews.Orders = (function () {
       customerPhone: '',
       createdBy: '',
       kpiStaffId: user ? user.id : '',
-      kpiSearch: '',
       orderType: 'ship',
-      pickupPoint: state.pickupPoints[0] ? state.pickupPoints[0].name : '',
       address: '',
       shipFee: 0,
       shipperId: '',
@@ -229,10 +222,8 @@ window.AppViews.Orders = (function () {
       (o.customerPhone ? ' <span class="mono muted">· ' + esc(o.customerPhone) + '</span>' : '') +
       '</div>' +
       (o.orderType === 'ship'
-        ? '<div class="secondary">' + ic('mapPin') + ' Giao tới: ' + esc(o.address || 'Chưa ghi địa chỉ') +
-          (o.pickupPoint ? ' <span class="muted">(Lấy tại ' + esc(o.pickupPoint) + ')</span>' : '') +
-          '</div>'
-        : '<div class="secondary">' + ic('store') + ' Nhận tại: ' + esc(o.pickupPoint || 'Quầy trực tiếp') + '</div>') +
+        ? '<div class="secondary">' + ic('mapPin') + ' Giao tới: ' + esc(o.address || 'Chưa ghi địa chỉ') + '</div>'
+        : '<div class="secondary">' + ic('store') + ' Nhận tại quầy</div>') +
       (o.scheduledTime ? '<div class="badge badge-blue" style="width:fit-content">Hẹn giao ' + esc(o.scheduledTime) + '</div>' : '') +
       (o.note ? '<div class="muted">Ghi chú: ' + esc(o.note) + '</div>' : '') +
       '</div>' +
@@ -369,7 +360,6 @@ window.AppViews.Orders = (function () {
     var ic = window.AppIcons.icon;
 
     var subtotal = utils.calcOrderSubtotal(draft);
-    var discount = utils.calcOrderDiscount(draft, subtotal);
     var total = utils.calcOrderTotal(draft);
     var totalQty = draft.items.reduce(function (s, it) {
       return s + it.qty;
@@ -390,14 +380,11 @@ window.AppViews.Orders = (function () {
       ? 'Người tạo · Trực ' + shiftInfo.shift.name
       : 'Người tạo · Chưa có lịch ' + shiftInfo.shift.name;
 
-    var filteredStaff = state.staff.filter(function (s) {
-      if (!s.active) return false;
-      if (!draft.kpiSearch.trim()) return true;
-      var q = draft.kpiSearch.toLowerCase();
-      return s.name.toLowerCase().indexOf(q) !== -1 || s.username.toLowerCase().indexOf(q) !== -1;
+    var activeStaff = state.staff.filter(function (s) {
+      return s.active;
     });
 
-    var kpiOptions = filteredStaff
+    var kpiOptions = activeStaff
       .map(function (s) {
         var role = utils.roleLabel(window.AppStore.getUserShiftRole(s.id));
         var tag = s.isAdmin ? 'Admin' : role;
@@ -424,16 +411,6 @@ window.AppViews.Orders = (function () {
           );
         })
         .join('');
-
-    var pickupOptions = state.pickupPoints
-      .map(function (pk) {
-        return (
-          '<option value="' + esc(pk.name) + '"' + (draft.pickupPoint === pk.name ? ' selected' : '') + '>' +
-          esc(pk.name) +
-          '</option>'
-        );
-      })
-      .join('');
 
     var catChips =
       '<button type="button" class="chip chip-sm ' + (activeCategory === 'all' ? 'active' : '') + '" data-cat="all">Tất cả</button>' +
@@ -571,25 +548,16 @@ window.AppViews.Orders = (function () {
       '<select id="ord-creator" class="select select-sm">' + creatorOptions + '</select>' +
       '</div>' +
       '<div class="field">' +
-      '<label class="field-label" for="ord-kpi-search">Người nhận KPI</label>' +
-      '<div class="kpi-picker-row">' +
-      '<input id="ord-kpi-search" class="input input-sm kpi-search-input" placeholder="Lọc tên" value="' + esc(draft.kpiSearch) + '" />' +
+      '<label class="field-label" for="ord-kpi">Người nhận KPI</label>' +
       '<select id="ord-kpi" class="select select-sm">' + kpiOptions + '</select>' +
       '</div>' +
       '</div>' +
-      '</div>' +
 
-      '<div class="grid-2">' +
       '<div class="field">' +
       '<label class="field-label">Loại đơn</label>' +
       '<div class="row-gap">' +
       '<button type="button" class="chip ' + (draft.orderType === 'ship' ? 'active' : '') + '" data-order-type="ship">' + ic('truck') + ' Giao hàng (Shipper)</button>' +
       '<button type="button" class="chip ' + (draft.orderType === 'pickup' ? 'active' : '') + '" data-order-type="pickup">' + ic('store') + ' Tại chỗ</button>' +
-      '</div>' +
-      '</div>' +
-      '<div class="field">' +
-      '<label class="field-label" for="ord-pickup">Điểm lấy hàng</label>' +
-      '<select id="ord-pickup" class="select">' + pickupOptions + '</select>' +
       '</div>' +
       '</div>' +
 
@@ -612,9 +580,10 @@ window.AppViews.Orders = (function () {
           state.shipZones
             .map(function (z) {
               var active = Number(draft.shipFee) === Number(z.fee);
+              var feeText = Number(z.fee) === 0 ? 'Miễn phí' : utils.formatVnd(z.fee);
               return (
                 '<button type="button" class="chip chip-sm ' + (active ? 'active' : '') + '" data-ship-fee="' + z.fee + '">' +
-                utils.formatVnd(z.fee) + ' · ' + esc(z.label) +
+                feeText + ' · ' + esc(z.label) +
                 '</button>'
               );
             })
@@ -664,20 +633,8 @@ window.AppViews.Orders = (function () {
       (draft.items.length ? '<button type="button" class="btn btn-sm btn-ghost" id="clear-cart">Xoá giỏ</button>' : '') +
       '</div>' +
       '<div>' + cartItemsHtml + '</div>' +
-      '<div class="row-between" style="gap:8px">' +
-      '<span class="field-label">Giảm giá</span>' +
-      '<div class="row-gap">' +
-      '<select id="ord-disc-type" class="select select-sm" style="width:100px">' +
-      '<option value="amount"' + (draft.discountType === 'amount' ? ' selected' : '') + '>Giảm (đ)</option>' +
-      '<option value="percent"' + (draft.discountType === 'percent' ? ' selected' : '') + '>Giảm (%)</option>' +
-      '</select>' +
-      '<input id="ord-disc-val" type="number" min="0" class="input input-sm" style="width:110px" value="' + Number(draft.discountValue || 0) + '" />' +
-      '</div>' +
-      '</div>' +
-
       '<div style="display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--radius-md);background:var(--surface-subtle);border:1px solid var(--border)">' +
       '<div class="row-between secondary"><span>Tạm tính</span><span class="mono">' + utils.formatVnd(subtotal) + '</span></div>' +
-      (discount > 0 ? '<div class="row-between secondary"><span>Giảm giá</span><span class="mono">-' + utils.formatVnd(discount) + '</span></div>' : '') +
       (draft.orderType === 'ship' ? '<div class="row-between secondary"><span>Phí ship</span><span class="mono">' + utils.formatVnd(draft.shipFee) + '</span></div>' : '') +
       '<div class="row-between" style="padding-top:6px;border-top:1px solid var(--border);font-size:15px"><strong>Tổng cộng</strong><strong class="mono" style="color:var(--accent-hover)">' + utils.formatVnd(total) + '</strong></div>' +
       '</div>' +
@@ -759,23 +716,10 @@ window.AppViews.Orders = (function () {
         draft.createdBy = e.target.value;
       });
     }
-    var kpiSearch = root.querySelector('#ord-kpi-search');
-    if (kpiSearch) {
-      kpiSearch.addEventListener('input', function (e) {
-        draft.kpiSearch = e.target.value;
-        window.AppMain.render();
-      });
-    }
     var kpiSel = root.querySelector('#ord-kpi');
     if (kpiSel) {
       kpiSel.addEventListener('change', function (e) {
         draft.kpiStaffId = e.target.value;
-      });
-    }
-    var pickupSel = root.querySelector('#ord-pickup');
-    if (pickupSel) {
-      pickupSel.addEventListener('change', function (e) {
-        draft.pickupPoint = e.target.value;
       });
     }
     var shipperSel = root.querySelector('#ord-shipper');
@@ -858,6 +802,10 @@ window.AppViews.Orders = (function () {
     if (catSearch) {
       catSearch.addEventListener('input', function (e) {
         catalogSearch = e.target.value;
+        if (!e.isComposing) window.AppMain.render();
+      });
+      catSearch.addEventListener('compositionend', function (e) {
+        catalogSearch = e.target.value;
         window.AppMain.render();
       });
     }
@@ -897,21 +845,6 @@ window.AppViews.Orders = (function () {
     if (clearBtn) {
       clearBtn.addEventListener('click', function () {
         draft.items = [];
-        window.AppMain.render();
-      });
-    }
-
-    var discType = root.querySelector('#ord-disc-type');
-    if (discType) {
-      discType.addEventListener('change', function (e) {
-        draft.discountType = e.target.value;
-        window.AppMain.render();
-      });
-    }
-    var discVal = root.querySelector('#ord-disc-val');
-    if (discVal) {
-      discVal.addEventListener('input', function (e) {
-        draft.discountValue = Math.max(0, Number(e.target.value) || 0);
         window.AppMain.render();
       });
     }
@@ -957,6 +890,10 @@ window.AppViews.Orders = (function () {
     var qSearch = root.querySelector('#queue-search');
     if (qSearch) {
       qSearch.addEventListener('input', function (e) {
+        queueSearch = e.target.value;
+        if (!e.isComposing) window.AppMain.render();
+      });
+      qSearch.addEventListener('compositionend', function (e) {
         queueSearch = e.target.value;
         window.AppMain.render();
       });

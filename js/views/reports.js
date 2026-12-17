@@ -6,13 +6,11 @@ window.AppViews.Reports = (function () {
   function exportOrdersCsv(orders, label) {
     var utils = window.AppUtils;
     var state = window.AppStore.getState();
-    var rows = [['Mã đơn', 'Ngày', 'Giờ', 'Khách hàng', 'SĐT', 'Loại đơn', 'Địa chỉ', 'Trạng thái', 'Thanh toán', 'Đã thu', 'Phí ship', 'Giảm giá', 'Tổng tiền', 'Người tạo', 'Người KPI', 'Shipper']];
+    var rows = [['Mã đơn', 'Ngày', 'Giờ', 'Khách hàng', 'SĐT', 'Loại đơn', 'Địa chỉ', 'Trạng thái', 'Thanh toán', 'Đã thu', 'Phí ship', 'Tổng tiền', 'Người tạo', 'Người KPI', 'Shipper']];
     orders.forEach(function (o) {
       var creator = state.staff.find(function (s) { return s.id === o.createdBy; });
       var kpi = state.staff.find(function (s) { return s.id === o.kpiStaffId; });
       var sp = state.staff.find(function (s) { return s.id === o.shipperId; });
-      var sub = utils.calcOrderSubtotal(o);
-      var disc = utils.calcOrderDiscount(o, sub);
       rows.push([
         o.id,
         o.date,
@@ -25,7 +23,6 @@ window.AppViews.Reports = (function () {
         'VietQR',
         o.isPaid ? 'Đã thu' : 'Chưa thu',
         o.shipFee || 0,
-        disc,
         utils.calcOrderTotal(o),
         creator ? creator.name : '',
         kpi ? kpi.name : '',
@@ -47,9 +44,6 @@ window.AppViews.Reports = (function () {
     var paidQr = dayOrders.filter(function (o) { return o.isPaid; }).reduce(function (s, o) { return s + utils.calcOrderTotal(o); }, 0);
     var unpaidQr = dayOrders.filter(function (o) { return !o.isPaid; }).reduce(function (s, o) { return s + utils.calcOrderTotal(o); }, 0);
     var totalRev = paidQr + unpaidQr;
-    var totalDiscount = dayOrders.reduce(function (s, o) {
-      return s + utils.calcOrderDiscount(o, utils.calcOrderSubtotal(o));
-    }, 0);
 
     // Top products
     var prodAgg = {};
@@ -114,11 +108,10 @@ window.AppViews.Reports = (function () {
       '<button type="button" class="btn btn-sm btn-secondary" id="exp-day-csv">' + ic('download') + ' CSV ngày</button>' +
       '</div>' +
       '</div>' +
-      '<div class="grid-4">' +
+      '<div class="grid-3">' +
       '<div class="card stat-card"><div class="stat-label">Tổng đơn hợp lệ</div><div class="stat-value">' + dayOrders.length + '</div><div class="stat-meta">Doanh thu: ' + utils.formatVnd(totalRev) + '</div></div>' +
       '<div class="card stat-card"><div class="stat-label">Đã thu VietQR</div><div class="stat-value" style="color:var(--green)">' + utils.formatVnd(paidQr) + '</div><div class="stat-meta">Đã xác nhận chuyển khoản</div></div>' +
       '<div class="card stat-card"><div class="stat-label">Chưa thu VietQR</div><div class="stat-value" style="color:var(--amber)">' + utils.formatVnd(unpaidQr) + '</div><div class="stat-meta">Chờ đối soát khi giao</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Đã giảm giá</div><div class="stat-value">' + utils.formatVnd(totalDiscount) + '</div><div class="stat-meta">Tổng chiết khấu trong ngày</div></div>' +
       '</div>' +
       '</div>' +
 

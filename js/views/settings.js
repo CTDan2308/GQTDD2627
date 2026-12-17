@@ -233,18 +233,6 @@ window.AppViews.Settings = (function () {
       '<button type="button" class="btn btn-primary" id="save-cfg-btn">' + ic('check') + ' Lưu cấu hình</button>' +
       '<button type="button" class="btn btn-secondary" id="preview-cfg-qr">' + ic('qr') + ' Xem trước QR</button>' +
       '</div>' +
-      '<div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px">' +
-      '<strong>Điểm lấy hàng</strong>' +
-      '<div class="row-gap">' +
-      '<input id="npk-name" class="input input-sm" style="flex:1" placeholder="Tên điểm lấy hàng mới" />' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="add-pk-btn">' + ic('plus') + ' Thêm</button>' +
-      '</div>' +
-      '<div class="row-gap">' +
-      state.pickupPoints.map(function (pk) {
-        return '<span class="badge">' + esc(pk.name) + ' <button type="button" data-del-pk="' + esc(pk.id) + '">×</button></span>';
-      }).join('') +
-      '</div>' +
-      '</div>' +
       '</div>' +
 
       '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
@@ -583,22 +571,6 @@ window.AppViews.Settings = (function () {
         });
       });
     }
-    var addPk = root.querySelector('#add-pk-btn');
-    if (addPk) {
-      addPk.addEventListener('click', function () {
-        var name = root.querySelector('#npk-name').value.trim();
-        if (!name) return;
-        state.pickupPoints.push({ id: 'pk-' + Date.now(), name: name });
-        window.AppStore.commit(actor, 'Thêm điểm lấy hàng ' + name);
-      });
-    }
-    root.querySelectorAll('[data-del-pk]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-del-pk');
-        state.pickupPoints = state.pickupPoints.filter(function (pk) { return pk.id !== id; });
-        window.AppStore.commit(actor, 'Xoá điểm lấy hàng');
-      });
-    });
     var resetBtn = root.querySelector('#reset-demo-btn');
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {

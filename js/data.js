@@ -62,11 +62,10 @@ window.AppSeedData = (function () {
 
   var SHIP_ZONES = [
     { id: 'z-1', label: '< 1km', fee: 0 },
-    { id: 'z-2', label: '1 - 3km', fee: 7000 },
-    { id: 'z-3', label: '3 - 5km', fee: 15000 },
-    { id: 'z-4', label: '5 - 7km', fee: 20000 },
-    { id: 'z-5', label: '7 - 10km', fee: 30000 },
-    { id: 'z-6', label: '10 - 20km', fee: 45000 }
+    { id: 'z-2', label: '1 - 3km', fee: 5000 },
+    { id: 'z-3', label: '3 - 5km', fee: 10000 },
+    { id: 'z-4', label: '5 - 10km', fee: 15000 },
+    { id: 'z-5', label: 'Trên 10km', fee: 25000 }
   ];
 
   function createInitialState(today) {
@@ -272,6 +271,7 @@ window.AppSeedData = (function () {
 
   return {
     BANKS: BANKS,
+    SHIP_ZONES: SHIP_ZONES,
     createInitialState: createInitialState
   };
 })();

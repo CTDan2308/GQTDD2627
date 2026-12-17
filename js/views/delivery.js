@@ -91,7 +91,6 @@ window.AppViews.Delivery = (function () {
       '<div><strong>' + esc(o.customerName) + '</strong>' +
       (o.customerPhone ? ' · <span class="mono muted">' + esc(o.customerPhone) + '</span>' : '') + '</div>' +
       '<div class="secondary" style="margin-top:2px">' + ic('mapPin') + ' ' + esc(o.address || 'Chưa có địa chỉ') + '</div>' +
-      (o.pickupPoint ? '<div class="muted" style="font-size:12px">Lấy hàng: ' + esc(o.pickupPoint) + '</div>' : '') +
       '</div>' +
       '<div style="font-size:12px;color:var(--text-secondary)">' + itemsSummary + '</div>' +
       '<div class="row-between">' +
@@ -325,7 +324,7 @@ window.AppViews.Delivery = (function () {
           (o.customerPhone ? ' · <span class="mono muted">' + esc(o.customerPhone) + '</span>' : '') + '</div>' +
           (o.orderType === 'ship'
             ? '<div class="secondary" style="margin-top:2px">' + ic('mapPin') + ' ' + esc(o.address || 'Chưa có địa chỉ') + '</div>'
-            : '<div class="secondary" style="margin-top:2px">' + ic('store') + ' Nhận tại quầy' + (o.pickupPoint ? ' · ' + esc(o.pickupPoint) : '') + '</div>') +
+            : '<div class="secondary" style="margin-top:2px">' + ic('store') + ' Nhận tại quầy</div>') +
           '</div>' +
           '<div style="font-size:12px;color:var(--text-secondary)">' + itemsSummary + '</div>' +
           '<div class="row-between">' +
@@ -501,6 +500,10 @@ window.AppViews.Delivery = (function () {
     var searchInput = root.querySelector('#completed-search');
     if (searchInput) {
       searchInput.addEventListener('input', function (e) {
+        completedSearch = e.target.value;
+        if (!e.isComposing) window.AppMain.render();
+      });
+      searchInput.addEventListener('compositionend', function (e) {
         completedSearch = e.target.value;
         window.AppMain.render();
       });

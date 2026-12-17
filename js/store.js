@@ -99,6 +99,11 @@ window.AppStore = (function () {
     } else if (target.settings.supabaseUrl) {
       target.settings.supabaseUrl = normalizeSupabaseUrl(target.settings.supabaseUrl);
     }
+    if (window.AppSeedData && Array.isArray(window.AppSeedData.SHIP_ZONES)) {
+      target.shipZones = window.AppSeedData.SHIP_ZONES.map(function (z) {
+        return { id: z.id, label: z.label, fee: z.fee };
+      });
+    }
     if (!target.deletedOrders) target.deletedOrders = {};
     if (!target.updatedAt) target.updatedAt = 0;
     if (!target.metaUpdatedAt) target.metaUpdatedAt = target.updatedAt || 0;
@@ -284,12 +289,17 @@ window.AppStore = (function () {
     base.metaUpdatedAt = Math.max(localMeta, remoteMeta);
     base.resetAt = Math.max(localReset, remoteReset);
 
-    // Keep local Supabase connection config intact
+    // Keep local Supabase connection config and current shipZones intact
     var sb = getSupabaseConfig();
     if (!base.settings) base.settings = {};
     if (sb) {
       base.settings.supabaseUrl = sb.url;
       base.settings.supabaseKey = sb.key;
+    }
+    if (window.AppSeedData && Array.isArray(window.AppSeedData.SHIP_ZONES)) {
+      base.shipZones = window.AppSeedData.SHIP_ZONES.map(function (z) {
+        return { id: z.id, label: z.label, fee: z.fee };
+      });
     }
     return base;
   }
@@ -795,7 +805,7 @@ window.AppStore = (function () {
     } else if (role === 'truc_don') {
       session.activeTab = 'orders';
     } else if (role === 'truong_ca') {
-      session.activeTab = 'dashboard';
+      session.activeTab = 'orders';
     } else {
       session.activeTab = 'orders';
     }
