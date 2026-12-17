@@ -37,18 +37,60 @@ window.AppIcons = (function () {
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/>',
     cup: '<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/>',
     utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
-    gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>'
+    gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
+    flan: '<circle cx="12" cy="5.5" r="1.4"/><path d="M6.5 18 8 9.8a2 2 0 0 1 2-1.6h4a2 2 0 0 1 2 1.6L17.5 18Z"/><path d="M7.7 11.2c1 1.2 2.2 1.2 3 0 .8 1.2 1.8 1.2 2.6 0 .8 1.2 2 1.2 3 0"/><path d="M3.5 18.2h17"/><path d="M6.5 20.5h11"/>',
+    milo: '<path d="M13.5 6 15.5 2.5H18"/><path d="M6.5 6h11l.8 2.2H5.7L6.5 6Z"/><path d="M6.5 8.2h11l-1.1 11.4a2 2 0 0 1-2 1.8H9.6a2 2 0 0 1-2-1.8L6.5 8.2Z"/><path d="M12.6 11.3 10.2 15h2l-.7 3.3 2.8-4h-2l.3-3Z"/>',
+    biscuitStick: '<path d="M6 13h12l-1.1 6.5a2 2 0 0 1-2 1.5H9.1a2 2 0 0 1-2-1.5L6 13Z"/><path d="M6.5 15.8c1.6 1 3.4-.8 5.5 0s3.9-.8 5.5 0"/><path d="M8.8 13 6.6 4.5"/><path d="M12 13V3.5"/><path d="M15.2 13l2.2-8.5"/><path d="M6.6 4.5l.7 2.8"/><path d="M12 3.5v2.8"/><path d="M17.4 4.5l-.7 2.8"/>',
+    banhTrang: '<path d="M4.2 18.2 11 4.6a1.1 1.1 0 0 1 2 0l6.8 13.6a1.1 1.1 0 0 1-1 1.6H5.2a1.1 1.1 0 0 1-1-1.6Z"/><path d="M8.5 13.6h7"/><circle cx="12" cy="10.2" r=".8"/><circle cx="9.6" cy="16.6" r=".8"/><circle cx="14.4" cy="16.6" r=".8"/><path d="M16.8 5.4c1.4-.7 2.8.3 2.4 1.8"/>',
+    layerCake: '<path d="M4 10.5 12 5l8 5.5V17a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17v-6.5Z"/><path d="M4 10.5h16"/><path d="M4 13.5c2 1 4-1 6 0s4-1 6 0 2.5-.5 4 0"/><path d="M4 16.2h16"/>',
+    banhBeo: '<path d="M3 13.2h18c0 4-3.8 6.8-9 6.8s-9-2.8-9-6.8Z"/><path d="M5.2 13.2c1.5-1.5 4-2.1 6.8-2.1s5.3.6 6.8 2.1"/><path d="M8.5 20h7"/><circle cx="10" cy="11.7" r=".6"/><circle cx="12.2" cy="11.1" r=".6"/><circle cx="14.2" cy="11.8" r=".6"/><path d="M16.5 10.6 20.5 5.5"/>',
+    mangoCup: '<path d="M15.4 6.6c3.1 1.8 3.9 6.4 1.8 10.2-2 3.3-6.3 4.7-9.1 3.1-2.2-1.2-2.8-3.8-1.6-6.1 1-2 2.4-2.8 3.2-4.7.7-1.8 2.7-4.2 5.7-2.5Z"/><path d="M13 6.3c.2-1.8 1.5-3.2 3.3-3.4-.3 1.7-1.4 3.1-3.3 3.4Z"/><circle cx="5.5" cy="7.5" r=".7"/><circle cx="7.4" cy="4.8" r=".6"/><circle cx="19.5" cy="9.5" r=".7"/>'
   };
 
   function icon(name, cls) {
     var path = PATHS[name] || PATHS.pkg;
     return (
       '<span class="icon ' + (cls || '') + '" aria-hidden="true">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
       path +
       '</svg></span>'
     );
   }
 
-  return { icon: icon };
+  function productIconMeta(product, category) {
+    var raw = String((product && product.name) || '');
+    var norm = window.AppUtils && window.AppUtils.normalizeVi
+      ? window.AppUtils.normalizeVi(raw)
+      : raw.toLowerCase();
+    if (norm.indexOf('plan') !== -1 || norm.indexOf('flan') !== -1 || norm.indexOf('panna') !== -1) {
+      return { icon: 'flan', tone: 'flan' };
+    }
+    if (norm.indexOf('milo') !== -1 || norm.indexOf('cacao') !== -1 || norm.indexOf('ca cao') !== -1) {
+      return { icon: 'milo', tone: 'milo' };
+    }
+    if (norm.indexOf('banh quy') !== -1 || norm.indexOf('que cham') !== -1 || norm.indexOf('cookie') !== -1) {
+      return { icon: 'biscuitStick', tone: 'biscuit' };
+    }
+    if (norm.indexOf('banh trang') !== -1) {
+      return { icon: 'banhTrang', tone: 'banhtrang' };
+    }
+    if (norm.indexOf('da lon') !== -1 || norm.indexOf('banh bo') !== -1) {
+      return { icon: 'layerCake', tone: 'layercake' };
+    }
+    if (norm.indexOf('banh beo') !== -1) {
+      return { icon: 'banhBeo', tone: 'banhbeo' };
+    }
+    if (norm.indexOf('xoai') !== -1) {
+      return { icon: 'mangoCup', tone: 'mango' };
+    }
+    if (product && product.categoryId === 'cat-drink') {
+      return { icon: 'cup', tone: 'drink' };
+    }
+    return {
+      icon: (category && category.icon) || 'utensils',
+      tone: (product && product.categoryId === 'cat-snack') ? 'snack' : 'other'
+    };
+  }
+
+  return { icon: icon, productIconMeta: productIconMeta };
 })();

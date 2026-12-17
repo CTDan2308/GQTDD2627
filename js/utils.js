@@ -59,6 +59,136 @@ window.AppUtils = (function () {
     return parts.length ? parts[parts.length - 1] : '';
   }
 
+  function normalizeVi(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  var AUTO_COMBO_RULES = [
+    {
+      id: 'combo_sieu_hoi',
+      name: 'Combo siêu hời',
+      desc: '1 bánh tráng + 1 xoài lắc',
+      slots: ['banh_trang', 'xoai_lac'],
+      price: 22000
+    },
+    {
+      id: 'combo_an_vat',
+      name: 'Combo ăn vặt',
+      desc: '1 milo + 1 bánh quy',
+      slots: ['milo', 'banh_quy'],
+      price: 30000
+    },
+    {
+      id: 'combo_xe_chieu',
+      name: 'Combo xế chiều',
+      desc: '1 bánh bò/bánh da lợn + 1 milo',
+      slots: ['banh_bo_da_lon', 'milo'],
+      price: 35000
+    }
+  ];
+
+  function classifyComboSlot(itemName) {
+    var norm = normalizeVi(itemName);
+    if (!norm || norm.indexOf('combo') !== -1) return null;
+    if (norm.indexOf('banh trang') !== -1) return 'banh_trang';
+    if (norm.indexOf('xoai lac') !== -1) return 'xoai_lac';
+    if (norm.indexOf('milo') !== -1) return 'milo';
+    if (norm.indexOf('banh quy') !== -1) return 'banh_quy';
+    if (norm.indexOf('banh bo') !== -1 || norm.indexOf('banh da lon') !== -1) return 'banh_bo_da_lon';
+    return null;
+  }
+
+  function calcOrderCombos(order) {
+    var items = (order && order.items) || [];
+    var pools = {
+      banh_trang: [],
+      xoai_lac: [],
+      milo: [],
+      banh_quy: [],
+      banh_bo_da_lon: []
+    };
+
+    items.forEach(function (it) {
+      var slot = classifyComboSlot(it.name);
+      var qty = Math.max(0, Math.floor(Number(it.qty) || 0));
+      var price = Number(it.price) || 0;
+      if (!slot || qty <= 0) return;
+      for (var i = 0; i < qty; i += 1) {
+        pools[slot].push(price);
+      }
+    });
+
+    Object.keys(pools).forEach(function (k) {
+      pools[k].sort(function (a, b) {
+        return b - a;
+      });
+    });
+
+    var appliedMap = {};
+    var appliedOrder = [];
+    var totalSavings = 0;
+    var totalComboCount = 0;
+
+    while (true) {
+      var bestRule = null;
+      var bestSavings = 0;
+      var bestRegular = 0;
+
+      for (var r = 0; r < AUTO_COMBO_RULES.length; r += 1) {
+        var rule = AUTO_COMBO_RULES[r];
+        var p0 = pools[rule.slots[0]];
+        var p1 = pools[rule.slots[1]];
+        if (!p0.length || !p1.length) continue;
+        var regularPrice = p0[0] + p1[0];
+        var savings = regularPrice - rule.price;
+        if (savings > bestSavings) {
+          bestSavings = savings;
+          bestRule = rule;
+          bestRegular = regularPrice;
+        }
+      }
+
+      if (!bestRule || bestSavings <= 0) break;
+
+      pools[bestRule.slots[0]].shift();
+      pools[bestRule.slots[1]].shift();
+
+      if (!appliedMap[bestRule.id]) {
+        appliedMap[bestRule.id] = {
+          id: bestRule.id,
+          name: bestRule.name,
+          desc: bestRule.desc,
+          unitPrice: bestRule.price,
+          qty: 0,
+          comboTotal: 0,
+          regularTotal: 0,
+          savings: 0
+        };
+        appliedOrder.push(appliedMap[bestRule.id]);
+      }
+
+      var entry = appliedMap[bestRule.id];
+      entry.qty += 1;
+      entry.comboTotal += bestRule.price;
+      entry.regularTotal += bestRegular;
+      entry.savings += bestSavings;
+      totalSavings += bestSavings;
+      totalComboCount += 1;
+    }
+
+    return {
+      combos: appliedOrder,
+      totalSavings: totalSavings,
+      totalComboCount: totalComboCount
+    };
+  }
+
   function calcOrderSubtotal(order) {
     return (order.items || []).reduce(function (sum, it) {
       return sum + (Number(it.price) || 0) * (Number(it.qty) || 0);
@@ -76,9 +206,11 @@ window.AppUtils = (function () {
 
   function calcOrderTotal(order) {
     var subtotal = calcOrderSubtotal(order);
-    var discount = calcOrderDiscount(order, subtotal);
+    var comboInfo = calcOrderCombos(order);
+    var afterCombo = Math.max(0, subtotal - comboInfo.totalSavings);
+    var discount = calcOrderDiscount(order, afterCombo);
     var ship = order.orderType === 'ship' ? Number(order.shipFee) || 0 : 0;
-    return Math.max(0, subtotal - discount + ship);
+    return Math.max(0, afterCombo - discount + ship);
   }
 
   function buildVietQrUrl(bankCfg, amount, addInfo) {
@@ -174,7 +306,10 @@ window.AppUtils = (function () {
     shortName: shortName,
     calcOrderSubtotal: calcOrderSubtotal,
     calcOrderDiscount: calcOrderDiscount,
+    calcOrderCombos: calcOrderCombos,
     calcOrderTotal: calcOrderTotal,
+    AUTO_COMBO_RULES: AUTO_COMBO_RULES,
+    normalizeVi: normalizeVi,
     buildVietQrUrl: buildVietQrUrl,
     statusMeta: statusMeta,
     roleLabel: roleLabel,

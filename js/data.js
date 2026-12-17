@@ -34,9 +34,8 @@ window.AppSeedData = (function () {
   ];
 
   var CATEGORIES = [
-    { id: 'cat-drink', name: 'Đồ uống đóng chai', icon: 'cup' },
-    { id: 'cat-snack', name: 'Đồ ăn vặt', icon: 'utensils' },
-    { id: 'cat-combo', name: 'Combo & Quà tặng', icon: 'gift' }
+    { id: 'cat-drink', name: 'Đồ uống', icon: 'cup' },
+    { id: 'cat-snack', name: 'Đồ ăn vặt', icon: 'utensils' }
   ];
 
   var PRODUCTS = [
@@ -47,10 +46,7 @@ window.AppSeedData = (function () {
     { id: 'p-com-chay', name: 'Cơm cháy chà bông', categoryId: 'cat-snack', price: 25000, stock: 16, visible: true },
     { id: 'p-cheese', name: '5 Bánh cheese dẻo', categoryId: 'cat-snack', price: 28000, stock: 9, visible: true },
     { id: 'p-theo-leo', name: 'Bánh thèo lèo giòn', categoryId: 'cat-snack', price: 20000, stock: 14, visible: true },
-    { id: 'p-rong-bien', name: 'Snack rong biển kẹp hạt', categoryId: 'cat-snack', price: 32000, stock: 6, visible: true },
-    { id: 'p-combo-1', name: 'Combo Cơm cháy + Trà bí đao', categoryId: 'cat-combo', price: 38000, stock: 15, visible: true },
-    { id: 'p-combo-2', name: 'Combo 2 Cheese dẻo + 2 Sữa chua', categoryId: 'cat-combo', price: 85000, stock: 2, visible: true },
-    { id: 'p-pony', name: 'Hộp bánh Pony đặc biệt', categoryId: 'cat-combo', price: 60000, stock: 0, visible: true }
+    { id: 'p-rong-bien', name: 'Snack rong biển kẹp hạt', categoryId: 'cat-snack', price: 32000, stock: 6, visible: true }
   ];
 
   var PICKUP_POINTS = [

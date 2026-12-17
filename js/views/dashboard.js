@@ -138,29 +138,29 @@ window.AppViews.Dashboard = (function () {
       '</div>' +
 
       '<div class="grid-4">' +
-      '<div class="card stat-card"><div class="stat-label">Tổng đơn' + ic('orders') + '</div><div class="stat-value">' + scopedOrders.length + '</div><div class="stat-meta">' + completed.length + ' đơn đã hoàn thành</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Doanh thu VietQR' + ic('qr') + '</div><div class="stat-value">' + utils.formatVnd(revenue) + '</div><div class="stat-meta">Không tính đơn huỷ và hoàn</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Đang xử lý' + ic('truck') + '</div><div class="stat-value">' + inProgress.length + '</div><div class="stat-meta">Chờ shipper, đang giao, tại quầy</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Thu phí ship' + ic('mapPin') + '</div><div class="stat-value">' + utils.formatVnd(shipRevenue) + '</div><div class="stat-meta">Từ các đơn giao hàng</div></div>' +
+      '<div class="card stat-card stat-blue"><div class="stat-label">Tổng đơn' + ic('orders') + '</div><div class="stat-value">' + scopedOrders.length + '</div><div class="stat-meta">' + completed.length + ' đơn đã hoàn thành</div></div>' +
+      '<div class="card stat-card stat-green"><div class="stat-label">Doanh thu VietQR' + ic('qr') + '</div><div class="stat-value">' + utils.formatVnd(revenue) + '</div><div class="stat-meta">Không tính đơn huỷ và hoàn</div></div>' +
+      '<div class="card stat-card stat-amber"><div class="stat-label">Đang xử lý' + ic('truck') + '</div><div class="stat-value">' + inProgress.length + '</div><div class="stat-meta">Chờ shipper, đang giao, tại quầy</div></div>' +
+      '<div class="card stat-card stat-teal"><div class="stat-label">Thu phí ship' + ic('mapPin') + '</div><div class="stat-value">' + utils.formatVnd(shipRevenue) + '</div><div class="stat-meta">Từ các đơn giao hàng</div></div>' +
       '</div>' +
 
       '<div class="dash-chart-row">' +
-      '<div class="card card-pad">' +
+      '<div class="card card-pad zone-card zone-blue">' +
       '<div class="row-between" style="margin-bottom:8px">' +
-      '<strong>' + (subTab === 'daily' ? 'Đơn hàng theo khung giờ' : 'Doanh thu theo ngày') + '</strong>' +
+      '<strong class="zone-title">' + (subTab === 'daily' ? 'Đơn hàng theo khung giờ' : 'Doanh thu theo ngày') + '</strong>' +
       '<span class="muted" style="font-size:12px">' + (subTab === 'daily' ? utils.formatDateVi(selectedDate) : 'Các ngày gần đây') + '</span>' +
       '</div>' +
       '<div class="bar-chart">' + chartBars + '</div>' +
       '</div>' +
-      '<div class="card card-pad">' +
-      '<strong style="display:block;margin-bottom:12px">Trạng thái đơn</strong>' +
+      '<div class="card card-pad zone-card zone-amber">' +
+      '<strong class="zone-title" style="display:flex;margin-bottom:12px">Trạng thái đơn</strong>' +
       '<div class="status-list">' + statusRows + '</div>' +
       '</div>' +
       '</div>' +
 
-      '<div class="card card-pad">' +
+      '<div class="card card-pad zone-card zone-teal">' +
       '<div class="row-between" style="margin-bottom:12px">' +
-      '<strong>Đơn hàng gần đây</strong>' +
+      '<strong class="zone-title">Đơn hàng gần đây</strong>' +
       '<span class="muted" style="font-size:12px">Hiển thị tối đa 20 đơn mới nhất</span>' +
       '</div>' +
       '<div class="table-wrap">' +

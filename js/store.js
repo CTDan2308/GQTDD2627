@@ -84,6 +84,34 @@ window.AppStore = (function () {
 
   var importedSync = importSyncFromHash();
 
+  function normalizeCategories(target) {
+    if (!target || !Array.isArray(target.categories)) return;
+    var norm = window.AppUtils && window.AppUtils.normalizeVi
+      ? window.AppUtils.normalizeVi
+      : function (s) { return String(s || '').toLowerCase().trim(); };
+    target.categories = target.categories
+      .filter(function (c) {
+        if (!c) return false;
+        var n = norm(c.name);
+        return c.id !== 'cat-combo' && n !== 'combo & qua tang' && n !== 'combo va qua tang';
+      })
+      .map(function (c) {
+        var n = norm(c.name);
+        if (c.id === 'cat-drink' || n === 'do uong dong chai') {
+          return { id: c.id, name: 'Đồ uống', icon: c.icon || 'cup' };
+        }
+        return c;
+      });
+    if (Array.isArray(target.products)) {
+      var fallbackCat = (target.categories.find(function (c) { return c.id === 'cat-snack'; }) || target.categories[0] || { id: 'cat-snack' }).id;
+      target.products.forEach(function (p) {
+        if (p && p.categoryId === 'cat-combo') {
+          p.categoryId = fallbackCat;
+        }
+      });
+    }
+  }
+
   function applyDefaultSyncCfg(target) {
     if (!target.settings) target.settings = {};
     var savedCfg = loadSyncCfg();
@@ -104,6 +132,7 @@ window.AppStore = (function () {
         return { id: z.id, label: z.label, fee: z.fee };
       });
     }
+    normalizeCategories(target);
     if (!target.deletedOrders) target.deletedOrders = {};
     if (!target.updatedAt) target.updatedAt = 0;
     if (!target.metaUpdatedAt) target.metaUpdatedAt = target.updatedAt || 0;
@@ -301,6 +330,7 @@ window.AppStore = (function () {
         return { id: z.id, label: z.label, fee: z.fee };
       });
     }
+    normalizeCategories(base);
     return base;
   }
 
@@ -920,6 +950,13 @@ window.AppStore = (function () {
       })
     };
 
+    var comboInfo = window.AppUtils.calcOrderCombos(newOrder);
+    if (comboInfo.combos.length) {
+      newOrder.appliedCombos = comboInfo.combos.map(function (c) {
+        return { id: c.id, name: c.name, qty: c.qty, unitPrice: c.unitPrice, savings: c.savings };
+      });
+    }
+
     // Deduct stock immediately
     newOrder.items.forEach(function (it) {
       var prod = state.products.find(function (p) {
@@ -939,8 +976,11 @@ window.AppStore = (function () {
           : initialStatus === 'scheduled'
             ? 'lưu vào Đặt trước (' + newOrder.scheduledTime + ')'
             : 'chờ khách nhận tại quầy';
+    var comboText = comboInfo.combos.length
+      ? ' · Áp ' + comboInfo.combos.map(function (c) { return c.qty + 'x ' + c.name; }).join(', ')
+      : '';
     var onBehalf = user && creatorStaff && user.id !== creatorStaff.id ? ' · nhập bởi ' + user.name : '';
-    commit(actorName, 'Tạo đơn ' + orderId + ' (' + destText + ', VietQR)' + onBehalf);
+    commit(actorName, 'Tạo đơn ' + orderId + ' (' + destText + ', VietQR)' + comboText + onBehalf);
     if (session.soundOn) window.AppUtils.playBeep();
     return newOrder;
   }

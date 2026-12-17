@@ -22,7 +22,17 @@ window.AppViews.Delivery = (function () {
     var utils = window.AppUtils;
     var esc = utils.esc;
     var ic = window.AppIcons.icon;
+    var comboInfo = utils.calcOrderCombos(o);
     var total = utils.calcOrderTotal(o);
+    var comboBadges = comboInfo.combos.length
+      ? '<div class="row-gap" style="gap:4px">' +
+        comboInfo.combos
+          .map(function (c) {
+            return '<span class="badge badge-green">' + c.qty + 'x ' + esc(c.name) + '</span>';
+          })
+          .join('') +
+        '</div>'
+      : '';
 
     var assigned = state.staff.find(function (s) {
       return s.id === o.shipperId;
@@ -93,6 +103,7 @@ window.AppViews.Delivery = (function () {
       '<div class="secondary" style="margin-top:2px">' + ic('mapPin') + ' ' + esc(o.address || 'Chưa có địa chỉ') + '</div>' +
       '</div>' +
       '<div style="font-size:12px;color:var(--text-secondary)">' + itemsSummary + '</div>' +
+      comboBadges +
       '<div class="row-between">' +
       '<span class="muted" style="font-size:12px">Tổng thu</span>' +
       '<span class="mono" style="font-weight:600">' + utils.formatVnd(total) + '</span>' +
@@ -146,10 +157,10 @@ window.AppViews.Delivery = (function () {
       .join('');
 
     return (
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
+      '<div class="card card-pad zone-card zone-teal" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
       '<div>' +
-      '<strong style="font-size:15px">Điều phối Giao hàng (Shipper)</strong>' +
+      '<strong class="zone-title">Điều phối Giao hàng (Shipper)</strong>' +
       '<div class="muted" style="font-size:13px">' +
       (allowAssign
         ? 'Trực đơn phân công trực tiếp cho Shipper · Thanh toán qua VietQR'
@@ -170,18 +181,18 @@ window.AppViews.Delivery = (function () {
       '</div>' +
 
       '<div class="grid-4">' +
-      '<div class="card stat-card"><div class="stat-label">Chờ phân công' + ic('clock') + '</div><div class="stat-value">' + waiting.length + '</div><div class="stat-meta">Mới từ Trực đơn</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Shipper đang đi' + ic('truck') + '</div><div class="stat-value">' + delivering.length + '</div><div class="stat-meta">Đang trên đường giao</div></div>' +
-      '<button type="button" class="card stat-card stat-card-btn" id="goto-unpaid-tab"><div class="stat-label">Chưa thu tiền' + ic('clock') + '</div><div class="stat-value" style="color:var(--red)">' + completedUnpaid.length + '</div><div class="stat-meta">Xem danh mục đơn chưa thu →</div></button>' +
-      '<button type="button" class="card stat-card stat-card-btn stat-card-btn-green" id="goto-completed-tab"><div class="stat-label">Hoàn thành' + ic('check') + '</div><div class="stat-value" style="color:var(--green)">' + completedPaid.length + '</div><div class="stat-meta">Xem đơn đã hoàn thành →' + (returned.length ? ' · Hoàn: ' + returned.length : '') + '</div></button>' +
+      '<div class="card stat-card stat-coral"><div class="stat-label">Chờ phân công' + ic('clock') + '</div><div class="stat-value">' + waiting.length + '</div><div class="stat-meta">Mới từ Trực đơn</div></div>' +
+      '<div class="card stat-card stat-amber"><div class="stat-label">Shipper đang đi' + ic('truck') + '</div><div class="stat-value">' + delivering.length + '</div><div class="stat-meta">Đang trên đường giao</div></div>' +
+      '<button type="button" class="card stat-card stat-rose stat-card-btn" id="goto-unpaid-tab"><div class="stat-label">Chưa thu tiền' + ic('clock') + '</div><div class="stat-value" style="color:var(--red)">' + completedUnpaid.length + '</div><div class="stat-meta">Xem danh mục đơn chưa thu →</div></button>' +
+      '<button type="button" class="card stat-card stat-green stat-card-btn stat-card-btn-green" id="goto-completed-tab"><div class="stat-label">Hoàn thành' + ic('check') + '</div><div class="stat-value" style="color:var(--green)">' + completedPaid.length + '</div><div class="stat-meta">Xem đơn đã hoàn thành →' + (returned.length ? ' · Hoàn: ' + returned.length : '') + '</div></button>' +
       '</div>' +
 
       '<div class="delivery-lanes">' +
-      '<div class="lane"><div class="lane-head"><span class="lane-title">Chờ phân Shipper</span><span class="badge badge-accent mono">' + waiting.length + '</span></div>' +
+      '<div class="lane lane-coral"><div class="lane-head"><span class="lane-title">Chờ phân Shipper</span><span class="badge badge-accent mono">' + waiting.length + '</span></div>' +
       (waiting.length ? waiting.map(function (o) { return renderLaneCard(o, shippers, allowAssign); }).join('') : '<p class="muted" style="font-size:13px">Chưa có đơn chờ phân công</p>') +
       '</div>' +
 
-      '<div class="lane"><div class="lane-head"><span class="lane-title">Đang giao</span><span class="badge badge-amber mono">' + delivering.length + '</span></div>' +
+      '<div class="lane lane-amber"><div class="lane-head"><span class="lane-title">Đang giao</span><span class="badge badge-amber mono">' + delivering.length + '</span></div>' +
       (delivering.length ? delivering.map(function (o) { return renderLaneCard(o, shippers, allowAssign); }).join('') : '<p class="muted" style="font-size:13px">Trống</p>') +
       '</div>' +
       '</div>'
@@ -208,7 +219,17 @@ window.AppViews.Delivery = (function () {
     var cardsHtml = unpaidOrders
       .map(function (o) {
         var sp = state.staff.find(function (s) { return s.id === o.shipperId; });
+        var comboInfo = utils.calcOrderCombos(o);
         var total = utils.calcOrderTotal(o);
+        var comboBadges = comboInfo.combos.length
+          ? '<div class="row-gap" style="gap:4px">' +
+            comboInfo.combos
+              .map(function (c) {
+                return '<span class="badge badge-green">' + c.qty + 'x ' + esc(c.name) + '</span>';
+              })
+              .join('') +
+            '</div>'
+          : '';
         var itemsSummary = o.items
           .map(function (it) {
             return '<span class="mono">' + it.qty + 'x</span> ' + esc(it.name);
@@ -227,6 +248,7 @@ window.AppViews.Delivery = (function () {
           '<div class="secondary" style="margin-top:2px">' + ic('mapPin') + ' ' + esc(o.address || 'Chưa có địa chỉ') + '</div>' +
           '</div>' +
           '<div style="font-size:12px;color:var(--text-secondary)">' + itemsSummary + '</div>' +
+          comboBadges +
           '<div class="row-between">' +
           '<span class="badge badge-red">Đã giao · Chưa thu tiền</span>' +
           '<span class="mono muted" style="font-size:12px">' + utils.formatVnd(o.shipFee) + ' ship</span>' +
@@ -245,10 +267,10 @@ window.AppViews.Delivery = (function () {
       .join('');
 
     return (
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
+      '<div class="card card-pad zone-card zone-rose" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
       '<div>' +
-      '<strong style="font-size:15px">Những đơn hàng chưa thu tiền</strong>' +
+      '<strong class="zone-title">Những đơn hàng chưa thu tiền</strong>' +
       '<div class="muted" style="font-size:13px">Đơn đã giao thành công nhưng khách chưa thanh toán · Bấm «Đã thu» sau khi nhận tiền</div>' +
       '</div>' +
       '<div class="row-gap">' +
@@ -259,8 +281,8 @@ window.AppViews.Delivery = (function () {
       '</div>' +
       '</div>' +
       '<div class="grid-2">' +
-      '<div class="card stat-card"><div class="stat-label">Số đơn chưa thu tiền' + ic('clock') + '</div><div class="stat-value" style="color:var(--red)">' + unpaidOrders.length + '</div><div class="stat-meta">Cần đối soát thu tiền</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Tổng tiền cần thu' + ic('qr') + '</div><div class="stat-value mono" style="color:var(--red)">' + utils.formatVnd(totalAmount) + '</div><div class="stat-meta">Thanh toán qua VietQR / Chuyển khoản</div></div>' +
+      '<div class="card stat-card stat-rose"><div class="stat-label">Số đơn chưa thu tiền' + ic('clock') + '</div><div class="stat-value" style="color:var(--red)">' + unpaidOrders.length + '</div><div class="stat-meta">Cần đối soát thu tiền</div></div>' +
+      '<div class="card stat-card stat-amber"><div class="stat-label">Tổng tiền cần thu' + ic('qr') + '</div><div class="stat-value mono" style="color:var(--red)">' + utils.formatVnd(totalAmount) + '</div><div class="stat-meta">Thanh toán qua VietQR / Chuyển khoản</div></div>' +
       '</div>' +
       '</div>' +
 
@@ -306,7 +328,17 @@ window.AppViews.Delivery = (function () {
       .map(function (o) {
         var sp = state.staff.find(function (s) { return s.id === o.shipperId; });
         var creator = state.staff.find(function (s) { return s.id === o.createdBy; });
+        var comboInfo = utils.calcOrderCombos(o);
         var total = utils.calcOrderTotal(o);
+        var comboBadges = comboInfo.combos.length
+          ? '<div class="row-gap" style="gap:4px">' +
+            comboInfo.combos
+              .map(function (c) {
+                return '<span class="badge badge-green">' + c.qty + 'x ' + esc(c.name) + '</span>';
+              })
+              .join('') +
+            '</div>'
+          : '';
         var itemsSummary = o.items
           .map(function (it) {
             return '<span class="mono">' + it.qty + 'x</span> ' + esc(it.name);
@@ -327,6 +359,7 @@ window.AppViews.Delivery = (function () {
             : '<div class="secondary" style="margin-top:2px">' + ic('store') + ' Nhận tại quầy</div>') +
           '</div>' +
           '<div style="font-size:12px;color:var(--text-secondary)">' + itemsSummary + '</div>' +
+          comboBadges +
           '<div class="row-between">' +
           '<div class="row-gap">' +
           '<span class="badge badge-green">Đã thu tiền</span>' +
@@ -346,10 +379,10 @@ window.AppViews.Delivery = (function () {
       .join('');
 
     return (
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
+      '<div class="card card-pad zone-card zone-green" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
       '<div>' +
-      '<strong style="font-size:15px">Những đơn hàng đã hoàn thành</strong>' +
+      '<strong class="zone-title">Những đơn hàng đã hoàn thành</strong>' +
       '<div class="muted" style="font-size:13px">Tổng hợp toàn bộ đơn hàng đã giao thành công và đã xác nhận thu tiền</div>' +
       '</div>' +
       '<div class="row-gap">' +

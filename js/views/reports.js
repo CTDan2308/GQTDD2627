@@ -91,8 +91,8 @@ window.AppViews.Reports = (function () {
     var dayLogs = state.logs.slice(0, 20);
 
     return (
-      '<div class="card card-pad row-between">' +
-      '<div><strong style="font-size:15px">Tổng kết toàn đợt</strong>' +
+      '<div class="card card-pad zone-card zone-coral row-between">' +
+      '<div><strong class="zone-title">Tổng kết toàn đợt</strong>' +
       '<div class="muted" style="font-size:13px">' + state.orders.length + ' đơn hàng · Toàn bộ thu qua VietQR</div></div>' +
       '<div class="row-gap no-print">' +
       '<button type="button" class="btn btn-secondary" id="exp-all-csv">' + ic('download') + ' Xuất CSV toàn đợt</button>' +
@@ -100,24 +100,24 @@ window.AppViews.Reports = (function () {
       '</div>' +
       '</div>' +
 
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:16px">' +
+      '<div class="card card-pad zone-card zone-blue" style="display:flex;flex-direction:column;gap:16px">' +
       '<div class="row-between">' +
-      '<strong style="font-size:15px">Báo cáo ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
+      '<strong class="zone-title">Báo cáo ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
       '<div class="row-gap no-print">' +
       '<input type="date" id="rep-date" class="input input-sm" style="width:150px" value="' + esc(selectedDate) + '" />' +
       '<button type="button" class="btn btn-sm btn-secondary" id="exp-day-csv">' + ic('download') + ' CSV ngày</button>' +
       '</div>' +
       '</div>' +
       '<div class="grid-3">' +
-      '<div class="card stat-card"><div class="stat-label">Tổng đơn hợp lệ</div><div class="stat-value">' + dayOrders.length + '</div><div class="stat-meta">Doanh thu: ' + utils.formatVnd(totalRev) + '</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Đã thu VietQR</div><div class="stat-value" style="color:var(--green)">' + utils.formatVnd(paidQr) + '</div><div class="stat-meta">Đã xác nhận chuyển khoản</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Chưa thu VietQR</div><div class="stat-value" style="color:var(--amber)">' + utils.formatVnd(unpaidQr) + '</div><div class="stat-meta">Chờ đối soát khi giao</div></div>' +
+      '<div class="card stat-card stat-blue"><div class="stat-label">Tổng đơn hợp lệ</div><div class="stat-value">' + dayOrders.length + '</div><div class="stat-meta">Doanh thu: ' + utils.formatVnd(totalRev) + '</div></div>' +
+      '<div class="card stat-card stat-green"><div class="stat-label">Đã thu VietQR</div><div class="stat-value" style="color:var(--green)">' + utils.formatVnd(paidQr) + '</div><div class="stat-meta">Đã xác nhận chuyển khoản</div></div>' +
+      '<div class="card stat-card stat-amber"><div class="stat-label">Chưa thu VietQR</div><div class="stat-value" style="color:var(--amber)">' + utils.formatVnd(unpaidQr) + '</div><div class="stat-meta">Chờ đối soát khi giao</div></div>' +
       '</div>' +
       '</div>' +
 
       '<div class="grid-2">' +
-      '<div class="card card-pad">' +
-      '<strong style="display:block;margin-bottom:12px">Sản phẩm bán chạy ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
+      '<div class="card card-pad zone-card zone-amber">' +
+      '<strong class="zone-title" style="display:flex;margin-bottom:12px">Sản phẩm bán chạy ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
       (topProds.length
         ? '<div style="display:flex;flex-direction:column;gap:8px">' +
           topProds.map(function (p) {
@@ -127,12 +127,12 @@ window.AppViews.Reports = (function () {
         : '<p class="muted">Chưa có dữ liệu bán hàng trong ngày</p>') +
       '</div>' +
 
-      '<div class="card card-pad">' +
-      '<strong style="display:block;margin-bottom:12px">Log hoạt động gần đây</strong>' +
+      '<div class="card card-pad zone-card zone-teal">' +
+      '<strong class="zone-title" style="display:flex;margin-bottom:12px">Log hoạt động gần đây</strong>' +
       '<div style="display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto">' +
       dayLogs.map(function (l) {
         return (
-          '<div style="padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-md);font-size:13px">' +
+          '<div style="padding:8px 10px;background:#ffffff;border:1px solid var(--zone-teal-border);border-radius:var(--radius-md);font-size:13px">' +
           '<div class="row-between"><strong style="font-size:12px">' + esc(l.actor) + '</strong><span class="mono muted" style="font-size:11px">' + esc(l.date) + ' ' + esc(l.time) + '</span></div>' +
           '<div class="secondary" style="margin-top:2px">' + esc(l.action) + '</div>' +
           '</div>'
@@ -142,9 +142,9 @@ window.AppViews.Reports = (function () {
       '</div>' +
       '</div>' +
 
-      '<div class="card card-pad">' +
+      '<div class="card card-pad zone-card zone-green">' +
       '<div class="row-between" style="margin-bottom:12px">' +
-      '<div><strong style="font-size:15px">KPI & Chi phí Shipper cả đợt</strong>' +
+      '<div><strong class="zone-title">KPI & Chi phí Shipper cả đợt</strong>' +
       '<div class="muted" style="font-size:13px">Tổng giải ngân: ' + utils.formatVnd(totalShipPayout) + ' · ' + totalShipOrders + ' đơn giao thành công</div></div>' +
       '<button type="button" class="btn btn-sm btn-secondary no-print" id="exp-ship-csv">' + ic('download') + ' CSV Shipper</button>' +
       '</div>' +

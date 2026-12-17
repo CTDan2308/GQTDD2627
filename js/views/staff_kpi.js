@@ -69,22 +69,22 @@ window.AppViews.StaffKpi = (function () {
       '</div>' +
 
       '<div class="grid-4">' +
-      '<div class="card stat-card"><div class="stat-label">Trưởng ca' + ic('shield') + '</div><div class="stat-value">' + countRole('truong_ca') + '</div><div class="stat-meta">Giám sát ca trực</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Trực đơn' + ic('orders') + '</div><div class="stat-value">' + countRole('truc_don') + '</div><div class="stat-meta">Nhận đơn & VietQR</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Shipper' + ic('truck') + '</div><div class="stat-value">' + countRole('shipper') + '</div><div class="stat-meta">Giao hàng tận nơi</div></div>' +
-      '<div class="card stat-card"><div class="stat-label">Admin' + ic('users') + '</div><div class="stat-value">' + adminCount + '</div><div class="stat-meta">Quản trị hệ thống</div></div>' +
+      '<div class="card stat-card stat-coral"><div class="stat-label">Trưởng ca' + ic('shield') + '</div><div class="stat-value">' + countRole('truong_ca') + '</div><div class="stat-meta">Giám sát ca trực</div></div>' +
+      '<div class="card stat-card stat-blue"><div class="stat-label">Trực đơn' + ic('orders') + '</div><div class="stat-value">' + countRole('truc_don') + '</div><div class="stat-meta">Nhận đơn & VietQR</div></div>' +
+      '<div class="card stat-card stat-amber"><div class="stat-label">Shipper' + ic('truck') + '</div><div class="stat-value">' + countRole('shipper') + '</div><div class="stat-meta">Giao hàng tận nơi</div></div>' +
+      '<div class="card stat-card stat-teal"><div class="stat-label">Admin' + ic('users') + '</div><div class="stat-value">' + adminCount + '</div><div class="stat-meta">Quản trị hệ thống</div></div>' +
       '</div>' +
 
-      '<div class="card card-pad">' +
-      '<strong style="display:block;margin-bottom:12px">Bảng trực ca & KPI theo ngày</strong>' +
+      '<div class="card card-pad zone-card zone-blue">' +
+      '<strong class="zone-title" style="display:flex;margin-bottom:12px">Bảng trực ca & KPI theo ngày</strong>' +
       '<div class="table-wrap"><table>' +
       '<thead><tr><th>Thành viên</th><th>Vai trò</th><th>Giờ ca</th><th>Trạng thái</th><th>Đơn KPI</th><th>Doanh thu KPI</th></tr></thead>' +
       '<tbody>' + tableRows + '</tbody>' +
       '</table></div>' +
       '</div>' +
 
-      '<div class="card card-pad">' +
-      '<strong style="display:block;margin-bottom:12px">Xếp hạng doanh thu KPI ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
+      '<div class="card card-pad zone-card zone-green">' +
+      '<strong class="zone-title" style="display:flex;margin-bottom:12px">Xếp hạng doanh thu KPI ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
       '<div style="display:flex;flex-direction:column;gap:8px">' +
       kpiSorted.slice(0, 8).map(function (r, idx) {
         return (

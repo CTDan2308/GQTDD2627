@@ -161,6 +161,7 @@ window.AppViews.Orders = (function () {
     var ic = window.AppIcons.icon;
     var isAdmin = window.AppStore.isAdminView();
     var meta = utils.statusMeta(o.status);
+    var comboInfo = utils.calcOrderCombos(o);
     var total = utils.calcOrderTotal(o);
 
     var creatorStaff = state.staff.find(function (s) {
@@ -207,7 +208,7 @@ window.AppViews.Orders = (function () {
       .join('');
 
     return (
-      '<div class="queue-card">' +
+      '<div class="queue-card status-' + esc(o.status) + '">' +
       '<div class="row-between">' +
       '<div class="row-gap">' +
       '<strong class="mono" style="font-size:14px">' + esc(o.id) + '</strong>' +
@@ -229,6 +230,20 @@ window.AppViews.Orders = (function () {
       '</div>' +
       '<div style="padding:10px 12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);display:flex;flex-direction:column;gap:4px">' +
       itemsHtml +
+      (comboInfo.combos.length
+        ? '<div class="combo-order-summary">' +
+          comboInfo.combos
+            .map(function (c) {
+              return (
+                '<div class="row-between" style="font-size:12px">' +
+                '<span class="combo-tag">' + c.qty + 'x ' + esc(c.name) + ' (' + utils.formatVnd(c.unitPrice) + ')</span>' +
+                '<span class="mono" style="color:var(--green);font-weight:600">-' + utils.formatVnd(c.savings) + '</span>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '') +
       (o.shipFee > 0 && o.orderType === 'ship'
         ? '<div class="row-between muted" style="font-size:12px;padding-top:4px;border-top:1px dashed var(--border)"><span>Phí ship</span><span class="mono">' + utils.formatVnd(o.shipFee) + '</span></div>'
         : '') +
@@ -360,10 +375,52 @@ window.AppViews.Orders = (function () {
     var ic = window.AppIcons.icon;
 
     var subtotal = utils.calcOrderSubtotal(draft);
+    var comboInfo = utils.calcOrderCombos(draft);
     var total = utils.calcOrderTotal(draft);
     var totalQty = draft.items.reduce(function (s, it) {
       return s + it.qty;
     }, 0);
+
+    var comboHintHtml =
+      '<div class="combo-hint-bar">' +
+      '<span class="combo-hint-title">Tự động áp combo:</span>' +
+      utils.AUTO_COMBO_RULES
+        .map(function (r) {
+          var matched = comboInfo.combos.find(function (c) { return c.id === r.id; });
+          return (
+            '<span class="combo-hint-pill' + (matched ? ' active' : '') + '" title="' + esc(r.desc) + '">' +
+            '<strong>' + esc(r.name) + '</strong> (' + esc(r.desc) + ') · <span class="mono">' + utils.formatVnd(r.price) + '</span>' +
+            (matched ? ' ✓' : '') +
+            '</span>'
+          );
+        })
+        .join('') +
+      '</div>';
+
+    var comboAppliedHtml = comboInfo.combos.length
+      ? '<div class="combo-applied-box" id="combo-applied-box">' +
+        '<div class="row-between">' +
+        '<span class="combo-applied-title">Đã tự động áp dụng Combo</span>' +
+        '<span class="badge badge-green mono">Tiết kiệm -' + utils.formatVnd(comboInfo.totalSavings) + '</span>' +
+        '</div>' +
+        comboInfo.combos
+          .map(function (c) {
+            return (
+              '<div class="combo-applied-row">' +
+              '<div>' +
+              '<strong>' + c.qty + 'x ' + esc(c.name) + '</strong>' +
+              '<span class="muted" style="font-size:12px"> · ' + esc(c.desc) + '</span>' +
+              '</div>' +
+              '<div class="row-gap" style="gap:6px">' +
+              '<span class="mono muted" style="text-decoration:line-through;font-size:12px">' + utils.formatVnd(c.regularTotal) + '</span>' +
+              '<strong class="mono" style="color:var(--green)">' + utils.formatVnd(c.comboTotal) + '</strong>' +
+              '</div>' +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>'
+      : '';
 
     var shiftInfo = window.AppStore.getActiveShiftStaff();
     var creatorOptions = shiftInfo.entries
@@ -442,11 +499,12 @@ window.AppViews.Orders = (function () {
         var stockCls = p.stock <= 0 ? 'badge-red' : p.stock <= 3 ? 'badge-amber' : 'badge-green';
         var stockText = p.stock <= 0 ? 'Hết hàng' : 'Còn ' + p.stock;
 
+        var pIconMeta = window.AppIcons.productIconMeta(p, cat);
         return (
           '<div class="product-card' + (p.stock <= 0 ? ' out' : '') + '">' +
           '<div>' +
           '<div class="product-top">' +
-          '<div class="product-icon">' + ic(cat ? cat.icon : 'pkg') + '</div>' +
+          '<div class="product-icon" data-cat-tone="' + esc(pIconMeta.tone) + '">' + ic(pIconMeta.icon, 'icon-lg') + '</div>' +
           '<span class="badge ' + stockCls + '">' + stockText + '</span>' +
           '</div>' +
           '<div class="product-name" style="margin-top:8px">' + esc(p.name) + '</div>' +
@@ -533,10 +591,10 @@ window.AppViews.Orders = (function () {
       '<div class="order-panel">' +
 
       // Customer & Intake Form
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">' +
+      '<div class="card card-pad zone-card zone-blue" style="display:flex;flex-direction:column;gap:14px">' +
       '<div class="row-between">' +
-      '<strong style="font-size:15px">Thông tin nhận đơn</strong>' +
-      '<span class="badge badge-accent">Trực đơn phân Shipper · VietQR</span>' +
+      '<strong class="zone-title">Thông tin nhận đơn</strong>' +
+      '<span class="badge badge-blue">Trực đơn phân Shipper · VietQR</span>' +
       '</div>' +
       '<div class="grid-2">' +
       '<div class="field"><label class="field-label" for="ord-cust">Khách hàng *</label><input id="ord-cust" class="input" placeholder="Tên khách hàng" value="' + esc(draft.customerName) + '" /></div>' +
@@ -613,28 +671,33 @@ window.AppViews.Orders = (function () {
       '</div>' +
 
       // Catalog
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
+      '<div class="card card-pad zone-card zone-amber" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
-      '<strong style="font-size:15px">Danh mục sản phẩm</strong>' +
+      '<strong class="zone-title">Danh mục sản phẩm</strong>' +
       '<div class="search-wrap">' +
       '<input id="cat-search" class="input input-sm" placeholder="Tìm sản phẩm" value="' + esc(catalogSearch) + '" />' +
       '</div>' +
       '</div>' +
       '<div class="row-gap">' + catChips + '</div>' +
+      comboHintHtml +
       '<div class="catalog-grid">' +
       (catalogHtml || '<p class="muted">Không có sản phẩm phù hợp</p>') +
       '</div>' +
       '</div>' +
 
       // Cart & VietQR Payment
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
+      '<div class="card card-pad zone-card zone-green" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
-      '<strong style="font-size:15px">Giỏ hàng (' + totalQty + ' món)</strong>' +
+      '<strong class="zone-title">Giỏ hàng (' + totalQty + ' món)</strong>' +
       (draft.items.length ? '<button type="button" class="btn btn-sm btn-ghost" id="clear-cart">Xoá giỏ</button>' : '') +
       '</div>' +
       '<div>' + cartItemsHtml + '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--radius-md);background:var(--surface-subtle);border:1px solid var(--border)">' +
-      '<div class="row-between secondary"><span>Tạm tính</span><span class="mono">' + utils.formatVnd(subtotal) + '</span></div>' +
+      comboAppliedHtml +
+      '<div class="cart-summary-box">' +
+      '<div class="row-between secondary"><span>' + (comboInfo.combos.length ? 'Tạm tính (giá lẻ)' : 'Tạm tính') + '</span><span class="mono">' + utils.formatVnd(subtotal) + '</span></div>' +
+      (comboInfo.totalSavings > 0
+        ? '<div class="row-between" style="color:var(--green);font-weight:500"><span>Ưu đãi combo tự động</span><span class="mono">-' + utils.formatVnd(comboInfo.totalSavings) + '</span></div>'
+        : '') +
       (draft.orderType === 'ship' ? '<div class="row-between secondary"><span>Phí ship</span><span class="mono">' + utils.formatVnd(draft.shipFee) + '</span></div>' : '') +
       '<div class="row-between" style="padding-top:6px;border-top:1px solid var(--border);font-size:15px"><strong>Tổng cộng</strong><strong class="mono" style="color:var(--accent-hover)">' + utils.formatVnd(total) + '</strong></div>' +
       '</div>' +
@@ -665,7 +728,11 @@ window.AppViews.Orders = (function () {
       '<div class="order-divider" id="order-divider" title="Kéo để chỉnh tỷ lệ hai cột"></div>' +
 
       // Right Queue Panel
-      '<div class="order-panel">' +
+      '<div class="order-panel zone-queue-wrap">' +
+      '<div class="row-between" style="padding:0 2px">' +
+      '<strong class="zone-title" style="color:var(--zone-coral-title)">Hàng chờ xử lý đơn</strong>' +
+      '<span class="badge badge-accent mono">' + activeOrders.length + ' đang chạy · ' + scheduledOrders.length + ' đặt trước</span>' +
+      '</div>' +
       '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
       '<div class="row-gap">' +
