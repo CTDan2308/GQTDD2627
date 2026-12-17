@@ -3,6 +3,65 @@ window.AppViews = window.AppViews || {};
 window.AppViews.Settings = (function () {
   var subTab = 'staff';
   var scheduleDate = window.AppUtils.todayIso();
+  var scheduleDrafts = {};
+  var lastSavedScheduleInfo = {};
+
+  function cloneDayMap(dayMap) {
+    if (!dayMap || typeof dayMap !== 'object') return {};
+    return JSON.parse(JSON.stringify(dayMap));
+  }
+
+  function normalizeDayMap(state, dayMap) {
+    var out = {};
+    var src = dayMap && typeof dayMap === 'object' ? dayMap : {};
+    (state.shifts || []).forEach(function (sh) {
+      var slot = src[sh.id] || {};
+      out[sh.id] = {
+        truong_ca: Array.isArray(slot.truong_ca) ? slot.truong_ca.slice() : [],
+        truc_don: Array.isArray(slot.truc_don) ? slot.truc_don.slice() : [],
+        shipper: Array.isArray(slot.shipper) ? slot.shipper.slice() : []
+      };
+    });
+    return out;
+  }
+
+  function hasAnyAssignment(dayMap) {
+    if (!dayMap || typeof dayMap !== 'object') return false;
+    return Object.keys(dayMap).some(function (shId) {
+      var slot = dayMap[shId];
+      if (!slot || typeof slot !== 'object') return false;
+      return ['truong_ca', 'truc_don', 'shipper'].some(function (roleKey) {
+        return Array.isArray(slot[roleKey]) && slot[roleKey].length > 0;
+      });
+    });
+  }
+
+  function isDayDraftDirty(state, dateIso) {
+    if (!Object.prototype.hasOwnProperty.call(scheduleDrafts, dateIso)) return false;
+    var saved = normalizeDayMap(state, state.schedule && state.schedule[dateIso]);
+    var draft = normalizeDayMap(state, scheduleDrafts[dateIso]);
+    return JSON.stringify(saved) !== JSON.stringify(draft);
+  }
+
+  function getPendingDraftDates(state) {
+    return Object.keys(scheduleDrafts).filter(function (d) {
+      return isDayDraftDirty(state, d);
+    });
+  }
+
+  function getEffectiveDayMap(state, dateIso) {
+    if (Object.prototype.hasOwnProperty.call(scheduleDrafts, dateIso)) {
+      return scheduleDrafts[dateIso] || {};
+    }
+    return (state.schedule && state.schedule[dateIso]) || {};
+  }
+
+  function ensureDraftDay(state, dateIso) {
+    if (!Object.prototype.hasOwnProperty.call(scheduleDrafts, dateIso)) {
+      scheduleDrafts[dateIso] = normalizeDayMap(state, state.schedule && state.schedule[dateIso]);
+    }
+    return scheduleDrafts[dateIso];
+  }
 
   function renderStaffTab(state) {
     var esc = window.AppUtils.esc;
@@ -59,7 +118,7 @@ window.AppViews.Settings = (function () {
         var cat = state.categories.find(function (c) { return c.id === p.categoryId; });
         return (
           '<tr>' +
-          '<td><strong>' + esc(p.name) + '</strong></td>' +
+          '<td><div class="row-gap">' + window.AppIcons.renderProductIcon(p, cat, 'product-icon-sm') + '<strong>' + esc(p.name) + '</strong></div></td>' +
           '<td>' + esc(cat ? cat.name : '—') + '</td>' +
           '<td><input type="number" step="1000" min="0" class="input input-sm mono" style="width:110px" data-prod-price="' + esc(p.id) + '" value="' + Number(p.price) + '" /></td>' +
           '<td><input type="number" min="0" class="input input-sm mono" style="width:84px" data-prod-stock="' + esc(p.id) + '" value="' + Number(p.stock) + '" /></td>' +
@@ -127,8 +186,13 @@ window.AppViews.Settings = (function () {
   function renderScheduleTab(state) {
     var esc = window.AppUtils.esc;
     var ic = window.AppIcons.icon;
-    var dayMap = (state.schedule && state.schedule[scheduleDate]) || {};
+    var dayMap = getEffectiveDayMap(state, scheduleDate);
     var activeStaff = state.staff.filter(function (s) { return s.active; });
+    var isCurrentDirty = isDayDraftDirty(state, scheduleDate);
+    var pendingDates = getPendingDraftDates(state);
+    var hasPending = pendingDates.length > 0;
+    var dateVi = window.AppUtils.formatDateVi(scheduleDate);
+    var savedInfo = lastSavedScheduleInfo[scheduleDate];
 
     var renderRoleCell = function (shiftId, roleKey) {
       var assigned = (dayMap[shiftId] && dayMap[shiftId][roleKey]) || [];
@@ -175,6 +239,21 @@ window.AppViews.Settings = (function () {
       })
       .join('');
 
+    var otherPendingCount = pendingDates.filter(function (d) { return d !== scheduleDate; }).length;
+    var saveStatusBadge = hasPending
+      ? '<span class="badge badge-amber"><span class="status-dot"></span>Có thay đổi chưa lưu' +
+        (otherPendingCount > 0 ? ' (+' + otherPendingCount + ' ngày khác)' : '') +
+        '</span>'
+      : '<span class="badge badge-green"><span class="status-dot"></span>' +
+        (savedInfo ? 'Đã lưu lúc ' + esc(savedInfo.time) : 'Đã lưu lịch ca') +
+        '</span>';
+
+    var saveHintText = hasPending
+      ? (isCurrentDirty
+          ? 'Sau khi xếp ca xong cho ngày ' + dateVi + ', hãy bấm "Lưu lịch ca" để áp dụng và đồng bộ.'
+          : 'Bạn đang có thay đổi lịch ca chưa lưu ở ' + otherPendingCount + ' ngày khác. Bấm "Lưu lịch ca" để áp dụng tất cả.')
+      : 'Lịch phân công ngày ' + dateVi + ' đã được lưu. Mọi thay đổi mới sẽ chỉ áp dụng sau khi bấm "Lưu lịch ca".';
+
     return (
       '<div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">' +
       '<div class="row-between">' +
@@ -189,6 +268,16 @@ window.AppViews.Settings = (function () {
       '<thead><tr><th>Ca trực</th><th>Trưởng ca</th><th>Trực đơn</th><th>Shipper</th></tr></thead>' +
       '<tbody>' + rows + '</tbody>' +
       '</table></div>' +
+      '<div class="schedule-save-bar' + (hasPending ? ' is-dirty' : '') + '">' +
+      '<div class="schedule-save-meta">' +
+      saveStatusBadge +
+      '<span class="muted schedule-save-hint">' + esc(saveHintText) + '</span>' +
+      '</div>' +
+      '<div class="row-gap schedule-save-actions">' +
+      (hasPending ? '<button type="button" class="btn btn-secondary" id="sch-discard-btn">Huỷ thay đổi</button>' : '') +
+      '<button type="button" class="btn btn-primary" id="sch-save-btn">' + ic('check') + ' Lưu lịch ca</button>' +
+      '</div>' +
+      '</div>' +
       '</div>'
     );
   }
@@ -476,9 +565,11 @@ window.AppViews.Settings = (function () {
     if (schCopy) {
       schCopy.addEventListener('click', function () {
         var prev = window.AppUtils.addDaysIso(scheduleDate, -1);
-        if (state.schedule[prev]) {
-          state.schedule[scheduleDate] = JSON.parse(JSON.stringify(state.schedule[prev]));
-          window.AppStore.commit(actor, 'Sao chép lịch ca sang ' + scheduleDate);
+        var prevMap = getEffectiveDayMap(state, prev);
+        if (hasAnyAssignment(prevMap)) {
+          scheduleDrafts[scheduleDate] = normalizeDayMap(state, cloneDayMap(prevMap));
+          window.AppMain.render();
+          window.AppMain.toast('Đã sao chép lịch ca hôm trước — bấm "Lưu lịch ca" để áp dụng');
         } else {
           window.AppMain.toast('Không có lịch ca ngày hôm trước để sao chép');
         }
@@ -491,12 +582,15 @@ window.AppViews.Settings = (function () {
         var parts = sel.getAttribute('data-assign-role').split('|');
         var shId = parts[0];
         var roleKey = parts[1];
-        if (!state.schedule[scheduleDate]) state.schedule[scheduleDate] = {};
-        if (!state.schedule[scheduleDate][shId]) state.schedule[scheduleDate][shId] = { truong_ca: [], truc_don: [], shipper: [] };
-        if (!state.schedule[scheduleDate][shId][roleKey]) state.schedule[scheduleDate][shId][roleKey] = [];
-        if (state.schedule[scheduleDate][shId][roleKey].indexOf(uid) === -1) {
-          state.schedule[scheduleDate][shId][roleKey].push(uid);
-          window.AppStore.commit(actor, 'Phân công ca ' + shId + ' ngày ' + scheduleDate);
+        var draftDay = ensureDraftDay(state, scheduleDate);
+        if (!draftDay[shId]) draftDay[shId] = { truong_ca: [], truc_don: [], shipper: [] };
+        if (!draftDay[shId][roleKey]) draftDay[shId][roleKey] = [];
+        if (draftDay[shId][roleKey].indexOf(uid) === -1) {
+          draftDay[shId][roleKey].push(uid);
+          if (!isDayDraftDirty(state, scheduleDate)) {
+            delete scheduleDrafts[scheduleDate];
+          }
+          window.AppMain.render();
         }
       });
     });
@@ -506,13 +600,48 @@ window.AppViews.Settings = (function () {
         var shId = parts[0];
         var roleKey = parts[1];
         var uid = parts[2];
-        var slot = state.schedule[scheduleDate] && state.schedule[scheduleDate][shId];
+        var draftDay = ensureDraftDay(state, scheduleDate);
+        var slot = draftDay[shId];
         if (slot && slot[roleKey]) {
           slot[roleKey] = slot[roleKey].filter(function (x) { return x !== uid; });
-          window.AppStore.commit(actor, 'Gỡ phân công ca ' + shId);
+          if (!isDayDraftDirty(state, scheduleDate)) {
+            delete scheduleDrafts[scheduleDate];
+          }
+          window.AppMain.render();
         }
       });
     });
+    var schDiscard = root.querySelector('#sch-discard-btn');
+    if (schDiscard) {
+      schDiscard.addEventListener('click', function () {
+        scheduleDrafts = {};
+        window.AppMain.render();
+        window.AppMain.toast('Đã huỷ các thay đổi lịch ca chưa lưu');
+      });
+    }
+    var schSave = root.querySelector('#sch-save-btn');
+    if (schSave) {
+      schSave.addEventListener('click', function () {
+        if (!state.schedule || typeof state.schedule !== 'object') {
+          state.schedule = {};
+        }
+        var pendingDates = getPendingDraftDates(state);
+        var targetDates = pendingDates.length ? pendingDates.slice() : [scheduleDate];
+        var savedTime = window.AppUtils.nowTimeStr();
+        targetDates.forEach(function (d) {
+          if (Object.prototype.hasOwnProperty.call(scheduleDrafts, d)) {
+            state.schedule[d] = normalizeDayMap(state, scheduleDrafts[d]);
+          } else {
+            state.schedule[d] = normalizeDayMap(state, state.schedule[d]);
+          }
+          lastSavedScheduleInfo[d] = { time: savedTime };
+        });
+        scheduleDrafts = {};
+        var labelDates = targetDates.map(function (d) { return window.AppUtils.formatDateVi(d); }).join(', ');
+        window.AppStore.commit(actor, 'Lưu lịch ca & phân công ngày ' + labelDates);
+        window.AppMain.toast('Đã lưu lịch ca ngày ' + labelDates);
+      });
+    }
 
     // General
     var saveGeneralConfig = function (isSyncOnly) {
@@ -574,6 +703,8 @@ window.AppViews.Settings = (function () {
     var resetBtn = root.querySelector('#reset-demo-btn');
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
+        scheduleDrafts = {};
+        lastSavedScheduleInfo = {};
         window.AppStore.resetDemoData();
         window.AppMain.toast('Đã khôi phục dữ liệu mẫu');
       });

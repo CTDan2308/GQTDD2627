@@ -213,6 +213,104 @@ window.AppUtils = (function () {
     return Math.max(0, afterCombo - discount + ship);
   }
 
+  var STAFF_KPI_TARGETS = [
+    { id: 'flan', name: 'Bánh plan', unit: 'Cốc', target: 12, icon: './assets/dishes/banh-flan.svg?v=2', tone: 'flan' },
+    { id: 'milo', name: 'Milo nóng/ lạnh', unit: 'Cốc (360 ml)', target: 12, icon: './assets/dishes/milo.svg?v=2', tone: 'milo' },
+    { id: 'banh_quy', name: 'Bánh quy que chấm sữa', unit: 'Gói kèm sữa (70g)', target: 12, icon: './assets/dishes/banh-quy-que.svg?v=2', tone: 'biscuit' },
+    { id: 'banh_trang', name: 'Bánh tráng', unit: 'Túi', target: 19, icon: './assets/dishes/banh-trang.svg?v=2', tone: 'banhtrang' },
+    { id: 'banh_da_lon_bo', name: 'Bánh da lợn/bánh bò', unit: 'Hộp (5 cái)', target: 12, icon: './assets/dishes/banh-da-lon-bo.svg?v=2', tone: 'layercake' },
+    { id: 'banh_beo', name: 'Bánh bèo', unit: '10 cái', target: 12, icon: './assets/dishes/banh-beo.svg?v=2', tone: 'banhbeo' },
+    { id: 'xoai_lac', name: 'Xoài lắc muối ớt', unit: 'Cốc (500ml)', target: 12, icon: './assets/dishes/xoai-lac.svg?v=2', tone: 'mango' }
+  ];
+
+  function classifyKpiProduct(itemName) {
+    var norm = normalizeVi(itemName);
+    if (!norm) return null;
+    if (norm.indexOf('plan') !== -1 || norm.indexOf('flan') !== -1 || norm.indexOf('panna') !== -1) return 'flan';
+    if (norm.indexOf('milo') !== -1 || norm.indexOf('cacao') !== -1 || norm.indexOf('ca cao') !== -1) return 'milo';
+    if (norm.indexOf('banh quy') !== -1 || norm.indexOf('que cham') !== -1 || norm.indexOf('cookie') !== -1) return 'banh_quy';
+    if (norm.indexOf('banh trang') !== -1) return 'banh_trang';
+    if (norm.indexOf('da lon') !== -1 || norm.indexOf('banh bo') !== -1) return 'banh_da_lon_bo';
+    if (norm.indexOf('banh beo') !== -1) return 'banh_beo';
+    if (norm.indexOf('xoai') !== -1) return 'xoai_lac';
+    return null;
+  }
+
+  function calcStaffProductKpi(staffId, orders, opts) {
+    var options = opts || {};
+    var completedOnly = Boolean(options.completedOnly);
+    var dateIso = options.dateIso || '';
+
+    var soldMap = {};
+    STAFF_KPI_TARGETS.forEach(function (t) { soldMap[t.id] = 0; });
+
+    var matchedOrders = 0;
+    var matchedRevenue = 0;
+
+    (orders || []).forEach(function (o) {
+      if (!o || o.kpiStaffId !== staffId) return;
+      if (dateIso && o.date !== dateIso) return;
+      if (completedOnly) {
+        if (o.status !== 'completed') return;
+      } else {
+        if (o.status === 'cancelled' || o.status === 'returned') return;
+      }
+      matchedOrders += 1;
+      matchedRevenue += calcOrderTotal(o);
+      (o.items || []).forEach(function (it) {
+        var key = classifyKpiProduct(it.name);
+        if (!key) return;
+        var qty = Math.max(0, Number(it.qty) || 0);
+        soldMap[key] = (soldMap[key] || 0) + qty;
+      });
+    });
+
+    var totalTarget = 0;
+    var totalSold = 0;
+    var totalRemaining = 0;
+    var totalCappedSold = 0;
+    var completedDishes = 0;
+
+    var rows = STAFF_KPI_TARGETS.map(function (t, idx) {
+      var sold = soldMap[t.id] || 0;
+      var remaining = Math.max(0, t.target - sold);
+      var excess = Math.max(0, sold - t.target);
+      var pct = t.target > 0 ? Math.min(100, Math.round((sold / t.target) * 100)) : 100;
+      totalTarget += t.target;
+      totalSold += sold;
+      totalRemaining += remaining;
+      totalCappedSold += Math.min(t.target, sold);
+      if (remaining === 0) completedDishes += 1;
+      return {
+        stt: idx + 1,
+        id: t.id,
+        name: t.name,
+        unit: t.unit,
+        icon: t.icon,
+        tone: t.tone,
+        target: t.target,
+        sold: sold,
+        remaining: remaining,
+        excess: excess,
+        pct: pct
+      };
+    });
+
+    var progressPct = totalTarget > 0 ? Math.min(100, Math.round((totalCappedSold / totalTarget) * 100)) : 100;
+
+    return {
+      rows: rows,
+      totalTarget: totalTarget,
+      totalSold: totalSold,
+      totalRemaining: totalRemaining,
+      completedDishes: completedDishes,
+      totalDishes: STAFF_KPI_TARGETS.length,
+      progressPct: progressPct,
+      ordersCount: matchedOrders,
+      revenue: matchedRevenue
+    };
+  }
+
   function buildVietQrUrl(bankCfg, amount, addInfo) {
     if (!bankCfg || !bankCfg.bankId || !bankCfg.accountNo) return '';
     var params = new URLSearchParams();
@@ -309,6 +407,9 @@ window.AppUtils = (function () {
     calcOrderCombos: calcOrderCombos,
     calcOrderTotal: calcOrderTotal,
     AUTO_COMBO_RULES: AUTO_COMBO_RULES,
+    STAFF_KPI_TARGETS: STAFF_KPI_TARGETS,
+    classifyKpiProduct: classifyKpiProduct,
+    calcStaffProductKpi: calcStaffProductKpi,
     normalizeVi: normalizeVi,
     buildVietQrUrl: buildVietQrUrl,
     statusMeta: statusMeta,

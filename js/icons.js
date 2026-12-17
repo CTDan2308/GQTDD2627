@@ -6,7 +6,7 @@ window.AppIcons = (function () {
     truck: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     chart: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
-    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55-.47.98-.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
     settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
     eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
@@ -63,34 +63,54 @@ window.AppIcons = (function () {
       ? window.AppUtils.normalizeVi(raw)
       : raw.toLowerCase();
     if (norm.indexOf('plan') !== -1 || norm.indexOf('flan') !== -1 || norm.indexOf('panna') !== -1) {
-      return { icon: 'flan', tone: 'flan' };
+      return { icon: 'flan', tone: 'flan', img: './assets/dishes/banh-flan.svg?v=2' };
     }
     if (norm.indexOf('milo') !== -1 || norm.indexOf('cacao') !== -1 || norm.indexOf('ca cao') !== -1) {
-      return { icon: 'milo', tone: 'milo' };
-    }
-    if (norm.indexOf('banh quy') !== -1 || norm.indexOf('que cham') !== -1 || norm.indexOf('cookie') !== -1) {
-      return { icon: 'biscuitStick', tone: 'biscuit' };
+      return { icon: 'milo', tone: 'milo', img: './assets/dishes/milo.svg?v=2' };
     }
     if (norm.indexOf('banh trang') !== -1) {
-      return { icon: 'banhTrang', tone: 'banhtrang' };
+      return { icon: 'banhTrang', tone: 'banhtrang', img: './assets/dishes/banh-trang.svg?v=2' };
+    }
+    if (norm.indexOf('banh quy') !== -1 || norm.indexOf('que cham') !== -1 || norm.indexOf('cookie') !== -1) {
+      return { icon: 'biscuitStick', tone: 'biscuit', img: './assets/dishes/banh-quy-que.svg?v=2' };
     }
     if (norm.indexOf('da lon') !== -1 || norm.indexOf('banh bo') !== -1) {
-      return { icon: 'layerCake', tone: 'layercake' };
+      return { icon: 'layerCake', tone: 'layercake', img: './assets/dishes/banh-da-lon-bo.svg?v=2' };
     }
     if (norm.indexOf('banh beo') !== -1) {
-      return { icon: 'banhBeo', tone: 'banhbeo' };
+      return { icon: 'banhBeo', tone: 'banhbeo', img: './assets/dishes/banh-beo.svg?v=2' };
     }
     if (norm.indexOf('xoai') !== -1) {
-      return { icon: 'mangoCup', tone: 'mango' };
+      return { icon: 'mangoCup', tone: 'mango', img: './assets/dishes/xoai-lac.svg?v=2' };
     }
     if (product && product.categoryId === 'cat-drink') {
-      return { icon: 'cup', tone: 'drink' };
+      return { icon: 'cup', tone: 'drink', img: '' };
     }
     return {
       icon: (category && category.icon) || 'utensils',
-      tone: (product && product.categoryId === 'cat-snack') ? 'snack' : 'other'
+      tone: (product && product.categoryId === 'cat-snack') ? 'snack' : 'other',
+      img: ''
     };
   }
 
-  return { icon: icon, productIconMeta: productIconMeta };
+  function renderProductIcon(product, category, extraCls) {
+    var esc = window.AppUtils && window.AppUtils.esc ? window.AppUtils.esc : function (s) { return String(s || ''); };
+    var meta = productIconMeta(product, category);
+    var cls = 'product-icon' + (meta.img ? ' has-img' : '') + (extraCls ? ' ' + extraCls : '');
+    if (meta.img) {
+      var alt = (product && product.name) ? product.name : 'Món ăn';
+      return (
+        '<div class="' + cls + '" data-cat-tone="' + esc(meta.tone) + '">' +
+        '<img class="product-icon-img" src="' + esc(meta.img) + '" alt="' + esc(alt) + '" loading="lazy" decoding="async" />' +
+        '</div>'
+      );
+    }
+    return (
+      '<div class="' + cls + '" data-cat-tone="' + esc(meta.tone) + '">' +
+      icon(meta.icon, 'icon-lg') +
+      '</div>'
+    );
+  }
+
+  return { icon: icon, productIconMeta: productIconMeta, renderProductIcon: renderProductIcon };
 })();

@@ -88,8 +88,6 @@ window.AppViews.Reports = (function () {
       })
       .join('');
 
-    var dayLogs = state.logs.slice(0, 20);
-
     return (
       '<div class="card card-pad zone-card zone-coral row-between">' +
       '<div><strong class="zone-title">Tổng kết toàn đợt</strong>' +
@@ -115,7 +113,6 @@ window.AppViews.Reports = (function () {
       '</div>' +
       '</div>' +
 
-      '<div class="grid-2">' +
       '<div class="card card-pad zone-card zone-amber">' +
       '<strong class="zone-title" style="display:flex;margin-bottom:12px">Sản phẩm bán chạy ngày ' + utils.formatDateVi(selectedDate) + '</strong>' +
       (topProds.length
@@ -127,24 +124,9 @@ window.AppViews.Reports = (function () {
         : '<p class="muted">Chưa có dữ liệu bán hàng trong ngày</p>') +
       '</div>' +
 
-      '<div class="card card-pad zone-card zone-teal">' +
-      '<strong class="zone-title" style="display:flex;margin-bottom:12px">Log hoạt động gần đây</strong>' +
-      '<div style="display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto">' +
-      dayLogs.map(function (l) {
-        return (
-          '<div style="padding:8px 10px;background:#ffffff;border:1px solid var(--zone-teal-border);border-radius:var(--radius-md);font-size:13px">' +
-          '<div class="row-between"><strong style="font-size:12px">' + esc(l.actor) + '</strong><span class="mono muted" style="font-size:11px">' + esc(l.date) + ' ' + esc(l.time) + '</span></div>' +
-          '<div class="secondary" style="margin-top:2px">' + esc(l.action) + '</div>' +
-          '</div>'
-        );
-      }).join('') +
-      '</div>' +
-      '</div>' +
-      '</div>' +
-
       '<div class="card card-pad zone-card zone-green">' +
       '<div class="row-between" style="margin-bottom:12px">' +
-      '<div><strong class="zone-title">KPI & Chi phí Shipper cả đợt</strong>' +
+      '<div><strong class="zone-title">Chi phí Shipper cả đợt</strong>' +
       '<div class="muted" style="font-size:13px">Tổng giải ngân: ' + utils.formatVnd(totalShipPayout) + ' · ' + totalShipOrders + ' đơn giao thành công</div></div>' +
       '<button type="button" class="btn btn-sm btn-secondary no-print" id="exp-ship-csv">' + ic('download') + ' CSV Shipper</button>' +
       '</div>' +
