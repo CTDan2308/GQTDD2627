@@ -250,9 +250,8 @@ window.AppViews.Orders = (function () {
       '</div>' +
       '<div class="row-between">' +
       '<div class="row-gap">' +
-      '<span class="badge">VietQR</span>' +
       '<button type="button" class="badge ' + (o.isPaid ? 'badge-green' : 'badge-amber') + '" data-toggle-paid="' + esc(o.id) + '">' +
-      (o.isPaid ? 'Đã thu VietQR' : 'Chưa thu · bấm để xác nhận') +
+      (o.isPaid ? 'Đã thu VietQR' : 'Chưa thu · bấm nếu đã thu') +
       '</button>' +
       (creatorStaff ? '<span class="muted" style="font-size:12px">Tạo: ' + esc(utils.shortName(creatorStaff.name)) + '</span>' : '') +
       (kpiStaff ? '<span class="muted" style="font-size:12px">KPI: ' + esc(utils.shortName(kpiStaff.name)) + '</span>' : '') +
@@ -499,12 +498,11 @@ window.AppViews.Orders = (function () {
         var stockCls = p.stock <= 0 ? 'badge-red' : p.stock <= 3 ? 'badge-amber' : 'badge-green';
         var stockText = p.stock <= 0 ? 'Hết hàng' : 'Còn ' + p.stock;
 
-        var pIconMeta = window.AppIcons.productIconMeta(p, cat);
         return (
           '<div class="product-card' + (p.stock <= 0 ? ' out' : '') + '">' +
           '<div>' +
           '<div class="product-top">' +
-          '<div class="product-icon" data-cat-tone="' + esc(pIconMeta.tone) + '">' + ic(pIconMeta.icon, 'icon-lg') + '</div>' +
+          window.AppIcons.renderProductIcon(p, cat) +
           '<span class="badge ' + stockCls + '">' + stockText + '</span>' +
           '</div>' +
           '<div class="product-name" style="margin-top:8px">' + esc(p.name) + '</div>' +
