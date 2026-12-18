@@ -20,33 +20,9 @@ window.AppSeedData = (function () {
     { id: 'ca5', name: 'Ca 5', start: '17:00', end: '23:59' }
   ];
 
-  var STAFF = [
-    { id: 'st-thao', username: 'thao', name: 'Nguyễn Lê Dạ Thảo', pin: '1234', isAdmin: true, active: true, tgChatId: '501928311' },
-    { id: 'st-dan', username: 'dan', name: 'Cao Thành Đan', pin: '1234', isAdmin: true, active: true, tgChatId: '501928312' },
-    { id: 'st-an', username: 'an', name: 'Trần Minh An', pin: '1111', isAdmin: false, active: true, tgChatId: '501928313' },
-    { id: 'st-khanh', username: 'khanh', name: 'Phạm Gia Khánh', pin: '1111', isAdmin: false, active: true, tgChatId: '501928314' },
-    { id: 'st-ha', username: 'ha', name: 'Lê Ngọc Hà', pin: '1111', isAdmin: false, active: true, tgChatId: '' },
-    { id: 'st-minh', username: 'minh', name: 'Nguyễn Hoàng Minh', pin: '1111', isAdmin: false, active: true, tgChatId: '501928316' },
-    { id: 'st-duc', username: 'duc', name: 'Võ Anh Đức', pin: '1111', isAdmin: false, active: true, tgChatId: '' },
-    { id: 'st-linh', username: 'linh', name: 'Đặng Thùy Linh', pin: '1111', isAdmin: false, active: true, tgChatId: '' },
-    { id: 'st-tuan', username: 'tuan', name: 'Hoàng Quốc Tuấn', pin: '1111', isAdmin: false, active: true, tgChatId: '' },
-    { id: 'st-vy', username: 'vy', name: 'Trần Thảo Vy', pin: '1111', isAdmin: false, active: true, tgChatId: '' }
-  ];
-
   var CATEGORIES = [
     { id: 'cat-drink', name: 'Đồ uống', icon: 'cup' },
     { id: 'cat-snack', name: 'Đồ ăn vặt', icon: 'utensils' }
-  ];
-
-  var PRODUCTS = [
-    { id: 'p-tra-bi-dao', name: 'Trà bí đao hạt chia', categoryId: 'cat-drink', price: 15000, stock: 24, visible: true },
-    { id: 'p-sua-chua', name: 'Sữa chua uống vị đào', categoryId: 'cat-drink', price: 18000, stock: 18, visible: true },
-    { id: 'p-panna', name: 'Panna cotta dâu', categoryId: 'cat-drink', price: 22000, stock: 12, visible: true },
-    { id: 'p-tra-tac', name: 'Trà tắc mật ong chai 330ml', categoryId: 'cat-drink', price: 15000, stock: 20, visible: true },
-    { id: 'p-com-chay', name: 'Cơm cháy chà bông', categoryId: 'cat-snack', price: 25000, stock: 16, visible: true },
-    { id: 'p-cheese', name: '5 Bánh cheese dẻo', categoryId: 'cat-snack', price: 28000, stock: 9, visible: true },
-    { id: 'p-theo-leo', name: 'Bánh thèo lèo giòn', categoryId: 'cat-snack', price: 20000, stock: 14, visible: true },
-    { id: 'p-rong-bien', name: 'Snack rong biển kẹp hạt', categoryId: 'cat-snack', price: 32000, stock: 6, visible: true }
   ];
 
   var PICKUP_POINTS = [
@@ -64,210 +40,24 @@ window.AppSeedData = (function () {
     { id: 'z-5', label: 'Trên 10km', fee: 25000 }
   ];
 
-  function createInitialState(today) {
-    var yesterday = window.AppUtils.addDaysIso(today, -1);
-    var twoDaysAgo = window.AppUtils.addDaysIso(today, -2);
-
-    var schedule = {};
-    schedule[today] = {
-      ca1: { truong_ca: ['st-an'], truc_don: ['st-khanh'], shipper: ['st-minh', 'st-duc'] },
-      ca2: { truong_ca: ['st-an'], truc_don: ['st-khanh', 'st-ha'], shipper: ['st-minh', 'st-tuan'] },
-      ca3: { truong_ca: ['st-an'], truc_don: ['st-khanh', 'st-linh'], shipper: ['st-minh', 'st-duc', 'st-tuan'] },
-      ca4: { truong_ca: ['st-an'], truc_don: ['st-khanh', 'st-ha'], shipper: ['st-minh'] },
-      ca5: { truong_ca: ['st-an'], truc_don: ['st-khanh', 'st-ha'], shipper: ['st-minh', 'st-duc', 'st-tuan'] }
-    };
-    schedule[yesterday] = {
-      ca1: { truong_ca: ['st-an'], truc_don: ['st-khanh'], shipper: ['st-minh'] },
-      ca2: { truong_ca: ['st-thao'], truc_don: ['st-ha'], shipper: ['st-duc'] },
-      ca3: { truong_ca: ['st-an'], truc_don: ['st-linh'], shipper: ['st-tuan'] },
-      ca4: { truong_ca: ['st-thao'], truc_don: ['st-khanh'], shipper: ['st-minh'] },
-      ca5: { truong_ca: ['st-an'], truc_don: ['st-ha'], shipper: ['st-duc'] }
-    };
-
-    var orders = [
-      {
-        id: 'ĐH526',
-        date: today,
-        time: '22:41',
-        customerName: 'Nguyễn Minh Quân',
-        customerPhone: '0912345678',
-        orderType: 'ship',
-        address: 'KTX D2, phòng 304',
-        pickupPoint: 'Quầy Sảnh Tòa A',
-        shipFee: 7000,
-        scheduledTime: '',
-        status: 'waiting_shipper',
-        paymentMethod: 'vietqr',
-        isPaid: true,
-        createdBy: 'st-khanh',
-        kpiStaffId: 'st-khanh',
-        shipperId: '',
-        discountType: 'amount',
-        discountValue: 0,
-        note: 'Giao cổng sau KTX',
-        items: [
-          { productId: 'p-com-chay', name: 'Cơm cháy chà bông', price: 25000, qty: 1, note: '' },
-          { productId: 'p-tra-bi-dao', name: 'Trà bí đao hạt chia', price: 15000, qty: 1, note: 'Ít đá' }
-        ]
-      },
-      {
-        id: 'ĐH525',
-        date: today,
-        time: '22:32',
-        customerName: 'Trần Bảo Ngọc',
-        customerPhone: '0987654321',
-        orderType: 'ship',
-        address: 'Thư viện tầng 2',
-        pickupPoint: 'Quầy Sảnh Tòa A',
-        shipFee: 0,
-        scheduledTime: '',
-        status: 'delivering',
-        paymentMethod: 'vietqr',
-        isPaid: false,
-        createdBy: 'st-khanh',
-        kpiStaffId: 'st-ha',
-        shipperId: 'st-minh',
-        discountType: 'amount',
-        discountValue: 0,
-        note: '',
-        items: [
-          { productId: 'p-cheese', name: '5 Bánh cheese dẻo', price: 28000, qty: 1, note: '' }
-        ]
-      },
-      {
-        id: 'ĐH524',
-        date: today,
-        time: '21:15',
-        customerName: 'Lê Tuấn Kiệt',
-        customerPhone: '0903111222',
-        orderType: 'ship',
-        address: 'Tòa B, phòng B205',
-        pickupPoint: 'Quầy Sảnh Tòa A',
-        shipFee: 7000,
-        scheduledTime: '',
-        status: 'completed',
-        paymentMethod: 'vietqr',
-        isPaid: true,
-        createdBy: 'st-ha',
-        kpiStaffId: 'st-ha',
-        shipperId: 'st-duc',
-        discountType: 'amount',
-        discountValue: 0,
-        note: '',
-        items: [
-          { productId: 'p-combo-1', name: 'Combo Cơm cháy + Trà bí đao', price: 38000, qty: 2, note: '' }
-        ]
-      },
-      {
-        id: 'ĐH523',
-        date: today,
-        time: '19:40',
-        customerName: 'Phạm Thu Trang',
-        customerPhone: '0938444555',
-        orderType: 'pickup',
-        address: '',
-        pickupPoint: 'Quầy Sảnh Tòa A',
-        shipFee: 0,
-        scheduledTime: '',
-        status: 'completed',
-        paymentMethod: 'vietqr',
-        isPaid: true,
-        createdBy: 'st-khanh',
-        kpiStaffId: 'st-khanh',
-        shipperId: '',
-        discountType: 'amount',
-        discountValue: 5000,
-        note: 'Khách lấy tại quầy',
-        items: [
-          { productId: 'p-sua-chua', name: 'Sữa chua uống vị đào', price: 18000, qty: 2, note: '' },
-          { productId: 'p-theo-leo', name: 'Bánh thèo lèo giòn', price: 20000, qty: 1, note: '' }
-        ]
-      },
-      {
-        id: 'ĐH522',
-        date: yesterday,
-        time: '16:20',
-        customerName: 'Đỗ Hải Nam',
-        customerPhone: '0918777888',
-        orderType: 'ship',
-        address: 'KTX C1, phòng 108',
-        pickupPoint: 'Bàn Trực KTX D2',
-        shipFee: 15000,
-        scheduledTime: '',
-        status: 'completed',
-        paymentMethod: 'vietqr',
-        isPaid: true,
-        createdBy: 'st-linh',
-        kpiStaffId: 'st-linh',
-        shipperId: 'st-tuan',
-        discountType: 'amount',
-        discountValue: 0,
-        note: '',
-        items: [
-          { productId: 'p-combo-2', name: 'Combo 2 Cheese dẻo + 2 Sữa chua', price: 85000, qty: 1, note: '' }
-        ]
-      },
-      {
-        id: 'ĐH521',
-        date: twoDaysAgo,
-        time: '10:05',
-        customerName: 'Vũ Mai Phương',
-        customerPhone: '0977999000',
-        orderType: 'ship',
-        address: 'Tòa A, sảnh chính',
-        pickupPoint: 'Quầy Sảnh Tòa A',
-        shipFee: 0,
-        scheduledTime: '',
-        status: 'completed',
-        paymentMethod: 'vietqr',
-        isPaid: true,
-        createdBy: 'st-khanh',
-        kpiStaffId: 'st-khanh',
-        shipperId: 'st-minh',
-        discountType: 'amount',
-        discountValue: 0,
-        note: '',
-        items: [
-          { productId: 'p-panna', name: 'Panna cotta dâu', price: 22000, qty: 2, note: '' }
-        ]
-      }
-    ];
-
-    var logs = [
-      { id: 'log-1', date: today, time: '22:41', actor: 'Phạm Gia Khánh', action: 'Tạo đơn ĐH526 (Ship) chuyển thẳng sang Chờ shipper (VietQR đã thu)' },
-      { id: 'log-2', date: today, time: '22:34', actor: 'Nguyễn Hoàng Minh', action: 'Nhận giao đơn ĐH525 đến Thư viện tầng 2' },
-      { id: 'log-3', date: today, time: '21:30', actor: 'Võ Anh Đức', action: 'Hoàn thành giao đơn ĐH524' }
-    ];
-
-    return {
-      version: '2.0.0',
-      brandName: 'BaBayBite',
-      nextOrderNum: 527,
-      staff: STAFF,
-      categories: CATEGORIES,
-      products: PRODUCTS,
-      shifts: SHIFTS,
-      schedule: schedule,
-      pickupPoints: PICKUP_POINTS,
-      quickLocations: QUICK_LOCATIONS,
-      shipZones: SHIP_ZONES,
-      orders: orders,
-      logs: logs,
-      settings: {
-        bankId: 'MB',
-        accountNo: '0123456789',
-        accountName: 'NGUYEN LE DA THAO',
-        shipBonusPerOrder: 0,
-        telegramToken: '',
-        supabaseUrl: '',
-        supabaseKey: ''
-      }
-    };
-  }
+  // Cấu hình mặc định khi database chưa có giá trị tương ứng (bảng config).
+  var DEFAULTS = {
+    brandName: 'BaBayBite',
+    categories: CATEGORIES,
+    pickupPoints: PICKUP_POINTS,
+    quickLocations: QUICK_LOCATIONS,
+    shipZones: SHIP_ZONES,
+    shifts: SHIFTS,
+    settings: {
+      bankId: 'MB',
+      accountNo: '',
+      accountName: '',
+      shipBonusPerOrder: 0
+    }
+  };
 
   return {
     BANKS: BANKS,
-    SHIP_ZONES: SHIP_ZONES,
-    createInitialState: createInitialState
+    DEFAULTS: DEFAULTS
   };
 })();

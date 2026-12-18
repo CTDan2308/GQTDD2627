@@ -71,7 +71,7 @@ window.AppViews.Settings = (function () {
         return (
           '<tr>' +
           '<td><strong>' + esc(s.name) + '</strong> <span class="mono muted">@' + esc(s.username) + '</span></td>' +
-          '<td class="mono">' + esc(s.pin) + '</td>' +
+          '<td><button type="button" class="btn btn-sm btn-secondary" data-set-pin="' + esc(s.id) + '">Đổi PIN</button></td>' +
           '<td><button type="button" class="badge ' + (s.isAdmin ? 'badge-accent' : '') + '" data-toggle-admin="' + esc(s.id) + '">' + (s.isAdmin ? 'Admin' : 'Thành viên') + '</button></td>' +
           '<td class="mono muted">' + esc(s.tgChatId || '—') + '</td>' +
           '<td><button type="button" class="badge ' + (s.active ? 'badge-green' : 'badge-red') + '" data-toggle-active="' + esc(s.id) + '">' + (s.active ? 'Hoạt động' : 'Khoá') + '</button></td>' +
@@ -87,7 +87,7 @@ window.AppViews.Settings = (function () {
       '<div class="grid-4">' +
       '<input id="ns-name" class="input" placeholder="Họ và tên" />' +
       '<input id="ns-user" class="input" placeholder="Tên đăng nhập (vd: hoa)" />' +
-      '<input id="ns-pin" class="input mono" maxlength="4" placeholder="PIN 4 số (1111)" value="1111" />' +
+      '<input id="ns-pin" class="input mono" maxlength="4" inputmode="numeric" placeholder="PIN 4 số" />' +
       '<div class="row-gap">' +
       '<label class="row-gap" style="font-size:13px"><input type="checkbox" id="ns-admin" /> Admin</label>' +
       '<button type="button" class="btn btn-primary" id="add-staff-btn" style="flex:1">' + ic('plus') + ' Thêm</button>' +
@@ -288,26 +288,12 @@ window.AppViews.Settings = (function () {
     var cfg = state.settings;
     var syncInfo = window.AppStore.getSyncStatus();
     var syncBadgeCls = syncInfo.status === 'synced' ? 'badge-green' : syncInfo.status === 'error' ? 'badge-red' : 'badge-amber';
-    var shareUrl = window.AppStore.getShareSyncUrl();
 
     var bankOpts = window.AppSeedData.BANKS
       .map(function (b) {
         return '<option value="' + esc(b.id) + '"' + (cfg.bankId === b.id ? ' selected' : '') + '>' + esc(b.id + ' - ' + b.name) + '</option>';
       })
       .join('');
-
-    var supabaseSql =
-      'create table if not exists public.babaybite_state (\n' +
-      '  id text primary key,\n' +
-      '  data jsonb not null,\n' +
-      '  updated_at bigint not null default 0\n' +
-      ');\n' +
-      'grant usage on schema public to anon, authenticated;\n' +
-      'grant select, insert, update on table public.babaybite_state to anon, authenticated;\n' +
-      'alter table public.babaybite_state enable row level security;\n' +
-      'drop policy if exists "Allow anon read write" on public.babaybite_state;\n' +
-      'create policy "Allow anon read write" on public.babaybite_state\n' +
-      '  for all to anon, authenticated using (true) with check (true);';
 
     return (
       '<div class="grid-2">' +
@@ -326,31 +312,12 @@ window.AppViews.Settings = (function () {
 
       '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
       '<div class="row-between">' +
-      '<strong>Đồng bộ Máy tính ↔ Điện thoại</strong>' +
+      '<strong>Kết nối dữ liệu</strong>' +
       '<span class="badge ' + syncBadgeCls + '"><span class="status-dot"></span>' + esc(syncInfo.label) + '</span>' +
       '</div>' +
-      '<div class="muted" style="font-size:12px">' + esc(syncInfo.detail) + '</div>' +
+      '<div class="muted" style="font-size:12px">' + esc(syncInfo.detail) + '. Mọi máy đang đăng nhập đều nhận dữ liệu tức thì.</div>' +
       '<div class="row-gap">' +
-      '<button type="button" class="btn btn-sm btn-primary" id="show-phone-qr">' + ic('qr') + ' QR mở trên điện thoại</button>' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="force-sync-btn">' + ic('refresh') + ' Đồng bộ ngay</button>' +
-      '</div>' +
-      '<div class="field">' +
-      '<label class="field-label">Đường dẫn đồng bộ nhanh (mở trên điện thoại)</label>' +
-      '<input id="cfg-share-url" class="input input-sm mono" readonly value="' + esc(shareUrl) + '" />' +
-      '</div>' +
-      '<div class="field" style="padding-top:8px;border-top:1px solid var(--border)"><label class="field-label">Supabase Project URL (đồng bộ qua mạng 4G/Wi-Fi khác nhau)</label><input id="cfg-sb-url" class="input" placeholder="https://xxx.supabase.co" value="' + esc(cfg.supabaseUrl) + '" /></div>' +
-      '<div class="field"><label class="field-label">Supabase Anon Key</label><input id="cfg-sb-key" type="password" class="input" placeholder="eyJ... hoặc sb_publishable_..." value="' + esc(cfg.supabaseKey) + '" /></div>' +
-      '<div class="row-gap">' +
-      '<button type="button" class="btn btn-primary" id="save-sync-btn">' + ic('check') + ' Lưu & Kết nối Supabase</button>' +
-      '</div>' +
-      '<details style="font-size:12px;color:var(--text-secondary)">' +
-      '<summary style="cursor:pointer;font-weight:500">SQL tạo bảng đồng bộ Supabase (chạy 1 lần trong SQL Editor)</summary>' +
-      '<pre class="mono" style="margin:8px 0 0;padding:10px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);overflow-x:auto;font-size:11px;white-space:pre-wrap">' + esc(supabaseSql) + '</pre>' +
-      '</details>' +
-      '<div class="field"><label class="field-label">Telegram Bot Token (tuỳ chọn)</label><input id="cfg-tg" type="password" class="input" placeholder="123456:ABC-DEF..." value="' + esc(cfg.telegramToken) + '" /></div>' +
-      '<div class="row-between" style="padding-top:8px;border-top:1px solid var(--border)">' +
-      '<span class="muted" style="font-size:12px">Khôi phục lại dữ liệu mẫu mặc định</span>' +
-      '<button type="button" class="btn btn-sm btn-danger-outline" id="reset-demo-btn">' + ic('refresh') + ' Khôi phục dữ liệu mẫu</button>' +
+      '<button type="button" class="btn btn-sm btn-secondary" id="force-sync-btn">' + ic('refresh') + ' Tải lại dữ liệu</button>' +
       '</div>' +
       '</div>' +
       '</div>'
@@ -372,7 +339,7 @@ window.AppViews.Settings = (function () {
       '<button type="button" class="chip ' + (subTab === 'products' ? 'active' : '') + '" data-stab="products">Sản phẩm & Tồn kho</button>' +
       '<button type="button" class="chip ' + (subTab === 'categories' ? 'active' : '') + '" data-stab="categories">Danh mục</button>' +
       '<button type="button" class="chip ' + (subTab === 'schedule' ? 'active' : '') + '" data-stab="schedule">Lịch ca & Phân công</button>' +
-      '<button type="button" class="chip ' + (subTab === 'general' ? 'active' : '') + '" data-stab="general">VietQR & Đồng bộ PC/ĐT</button>' +
+      '<button type="button" class="chip ' + (subTab === 'general' ? 'active' : '') + '" data-stab="general">VietQR & Kết nối</button>' +
       '</div>' +
       bodyHtml
     );
@@ -396,26 +363,25 @@ window.AppViews.Settings = (function () {
       addStaff.addEventListener('click', function () {
         var name = root.querySelector('#ns-name').value.trim();
         var uname = root.querySelector('#ns-user').value.trim().toLowerCase();
-        var pin = root.querySelector('#ns-pin').value.trim() || '1111';
+        var pin = root.querySelector('#ns-pin').value.trim();
         var isAdm = root.querySelector('#ns-admin').checked;
         if (!name || !uname) {
           window.AppMain.toast('Nhập đầy đủ họ tên và tên đăng nhập');
+          return;
+        }
+        if (!/^[0-9]{4}$/.test(pin)) {
+          window.AppMain.toast('PIN phải gồm đúng 4 chữ số');
           return;
         }
         if (state.staff.some(function (s) { return s.username.toLowerCase() === uname; })) {
           window.AppMain.toast('Tên đăng nhập đã tồn tại');
           return;
         }
-        state.staff.push({
-          id: 'st-' + Date.now(),
-          username: uname,
-          name: name,
-          pin: pin.slice(0, 4),
-          isAdmin: isAdm,
-          active: true,
-          tgChatId: ''
+        window.AppStore.createStaff(uname, name, pin, isAdm).then(function () {
+          window.AppMain.toast('Đã cấp tài khoản ' + uname + ' cho ' + name);
+        }).catch(function (err) {
+          window.AppMain.toast('Không cấp được tài khoản: ' + (err.message || err));
         });
-        window.AppStore.commit(actor, 'Thêm nhân sự ' + name);
       });
     }
 
@@ -439,6 +405,24 @@ window.AppViews.Settings = (function () {
       });
     });
 
+    root.querySelectorAll('[data-set-pin]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var st = state.staff.find(function (s) { return s.id === btn.getAttribute('data-set-pin'); });
+        if (!st) return;
+        var pin = window.prompt('PIN mới (4 chữ số) cho ' + st.name + ':');
+        if (pin === null) return;
+        if (!/^[0-9]{4}$/.test(pin.trim())) {
+          window.AppMain.toast('PIN phải gồm đúng 4 chữ số');
+          return;
+        }
+        window.AppStore.setStaffPin(st.id, pin.trim()).then(function () {
+          window.AppMain.toast('Đã đổi PIN cho ' + st.name);
+        }).catch(function (err) {
+          window.AppMain.toast('Không đổi được PIN: ' + (err.message || err));
+        });
+      });
+    });
+
     root.querySelectorAll('[data-del-staff]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del-staff');
@@ -446,6 +430,8 @@ window.AppViews.Settings = (function () {
           window.AppMain.toast('Không thể tự xoá tài khoản đang đăng nhập');
           return;
         }
+        var delSt = state.staff.find(function (s) { return s.id === id; });
+        if (!delSt || !window.confirm('Xoá thành viên ' + delSt.name + '? Nên dùng "Khoá" nếu chỉ muốn tạm ngừng.')) return;
         state.staff = state.staff.filter(function (s) { return s.id !== id; });
         window.AppStore.commit(actor, 'Xoá thành viên');
       });
@@ -508,6 +494,8 @@ window.AppViews.Settings = (function () {
     root.querySelectorAll('[data-del-prod]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del-prod');
+        var delP = state.products.find(function (x) { return x.id === id; });
+        if (!delP || !window.confirm('Xoá sản phẩm ' + delP.name + '?')) return;
         state.products = state.products.filter(function (x) { return x.id !== id; });
         window.AppStore.commit(actor, 'Xoá sản phẩm');
       });
@@ -548,6 +536,8 @@ window.AppViews.Settings = (function () {
     root.querySelectorAll('[data-del-cat]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del-cat');
+        var delC = state.categories.find(function (c) { return c.id === id; });
+        if (!delC || !window.confirm('Xoá danh mục ' + delC.name + '?')) return;
         state.categories = state.categories.filter(function (c) { return c.id !== id; });
         window.AppStore.commit(actor, 'Xoá danh mục');
       });
@@ -644,43 +634,19 @@ window.AppViews.Settings = (function () {
     }
 
     // General
-    var saveGeneralConfig = function (isSyncOnly) {
+    var saveGeneralConfig = function () {
       state.brandName = root.querySelector('#cfg-brand').value.trim() || 'BaBayBite';
       state.settings.bankId = root.querySelector('#cfg-bank').value;
       state.settings.accountNo = root.querySelector('#cfg-acc').value.trim();
       state.settings.accountName = root.querySelector('#cfg-accname').value.trim();
       state.settings.shipBonusPerOrder = Math.max(0, Number(root.querySelector('#cfg-bonus').value) || 0);
-      state.settings.telegramToken = root.querySelector('#cfg-tg').value.trim();
-      state.settings.supabaseUrl = root.querySelector('#cfg-sb-url').value.trim();
-      state.settings.supabaseKey = root.querySelector('#cfg-sb-key').value.trim();
-      window.AppStore.commit(actor, isSyncOnly ? 'Cập nhật cấu hình đồng bộ Supabase' : 'Cập nhật cấu hình hệ thống');
-      window.AppStore.syncNow().then(function (info) {
-        window.AppMain.toast(info.label + ' — ' + info.detail);
+      window.AppStore.commit(actor, 'Cập nhật cấu hình hệ thống').then(function (ok) {
+        if (ok) window.AppMain.toast('Đã lưu cấu hình');
       });
     };
     var saveCfg = root.querySelector('#save-cfg-btn');
     if (saveCfg) {
-      saveCfg.addEventListener('click', function () { saveGeneralConfig(false); });
-    }
-    var saveSyncBtn = root.querySelector('#save-sync-btn');
-    if (saveSyncBtn) {
-      saveSyncBtn.addEventListener('click', function () { saveGeneralConfig(true); });
-    }
-    var showPhoneQr = root.querySelector('#show-phone-qr');
-    if (showPhoneQr) {
-      showPhoneQr.addEventListener('click', function () {
-        var syncInfo = window.AppStore.getSyncStatus();
-        window.AppMain.openQrModal({
-          mode: 'sync',
-          title: 'Quét QR để mở & đồng bộ trên điện thoại',
-          url: window.AppStore.getShareSyncUrl(),
-          subtitle: syncInfo.mode === 'cloud'
-            ? 'Điện thoại sẽ tự động nhận cấu hình Supabase và đồng bộ trực tiếp với máy tính.'
-            : syncInfo.mode === 'lan'
-              ? 'Kết nối điện thoại vào cùng mạng Wi-Fi với máy tính rồi quét mã này để đồng bộ trực tiếp.'
-              : 'Để đồng bộ khác mạng Wi-Fi, hãy nhập Supabase URL & Anon Key rồi lưu cấu hình trước khi quét.'
-        });
-      });
+      saveCfg.addEventListener('click', saveGeneralConfig);
     }
     var forceSync = root.querySelector('#force-sync-btn');
     if (forceSync) {
@@ -698,15 +664,6 @@ window.AppViews.Settings = (function () {
           amount: 25000,
           addInfo: 'Kiem tra ma VietQR ' + state.brandName
         });
-      });
-    }
-    var resetBtn = root.querySelector('#reset-demo-btn');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', function () {
-        scheduleDrafts = {};
-        lastSavedScheduleInfo = {};
-        window.AppStore.resetDemoData();
-        window.AppMain.toast('Đã khôi phục dữ liệu mẫu');
       });
     }
   }

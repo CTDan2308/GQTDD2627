@@ -27,6 +27,7 @@ window.AppViews.Orders = (function () {
   var queueSearch = '';
   var splitLeftPct = 56;
   var editingOrderId = null;
+  var submitting = false;
 
   function ensureDraftDefaults() {
     var user = window.AppStore.getCurrentUser();
@@ -140,20 +141,33 @@ window.AppViews.Orders = (function () {
       return;
     }
 
-    var created = window.AppStore.createOrder(draft);
-    var sp = created.shipperId
-      ? window.AppStore.getState().staff.find(function (s) { return s.id === created.shipperId; })
-      : null;
-    clearDraft();
-    var msg =
-      created.status === 'delivering' && sp
-        ? 'Đã tạo ' + created.id + ' và phân công Shipper ' + sp.name
-        : created.status === 'waiting_shipper'
-          ? 'Đã tạo ' + created.id + ' (chờ phân công Shipper)'
-          : created.status === 'scheduled'
-            ? 'Đã lưu đơn đặt trước ' + created.id
-            : 'Đã tạo đơn tại chỗ ' + created.id;
-    window.AppMain.toast(msg);
+    if (submitting) return;
+    submitting = true;
+    window.AppMain.render();
+    // Chờ database cấp mã đơn; lỗi thì giữ nguyên giỏ hàng để bấm lại.
+    window.AppStore.createOrder(draft)
+      .then(function (created) {
+        var sp = created.shipperId
+          ? window.AppStore.getState().staff.find(function (s) { return s.id === created.shipperId; })
+          : null;
+        clearDraft();
+        var msg =
+          created.status === 'delivering' && sp
+            ? 'Đã tạo ' + created.id + ' và phân công Shipper ' + sp.name
+            : created.status === 'waiting_shipper'
+              ? 'Đã tạo ' + created.id + ' (chờ phân công Shipper)'
+              : created.status === 'scheduled'
+                ? 'Đã lưu đơn đặt trước ' + created.id
+                : 'Đã tạo đơn tại chỗ ' + created.id;
+        window.AppMain.toast(msg);
+      })
+      .catch(function (err) {
+        window.AppMain.toast('Chưa tạo được đơn (giỏ hàng vẫn giữ nguyên): ' + (err.message || err));
+      })
+      .then(function () {
+        submitting = false;
+        window.AppMain.render();
+      });
   }
 
   function renderOrderCard(o) {
@@ -726,8 +740,8 @@ window.AppViews.Orders = (function () {
       '</div>' +
 
       '<input id="ord-note" class="input" placeholder="Ghi chú đơn (tuỳ chọn)" value="' + esc(draft.note) + '" />' +
-      '<button type="button" class="btn btn-lg btn-primary" id="submit-order" style="width:100%">' +
-      ic(draft.orderType === 'ship' ? 'truck' : 'check') + ' ' + ctaLabel +
+      '<button type="button" class="btn btn-lg btn-primary" id="submit-order" style="width:100%"' + (submitting ? ' disabled' : '') + '>' +
+      ic(draft.orderType === 'ship' ? 'truck' : 'check') + ' ' + (submitting ? 'Đang lưu đơn…' : ctaLabel) +
       (total > 0 ? ' · ' + utils.formatVnd(total) : '') +
       '</button>' +
       '</div>' +
@@ -1064,13 +1078,17 @@ window.AppViews.Orders = (function () {
 
     root.querySelectorAll('[data-cancel-order]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        window.AppStore.updateOrderStatus(btn.getAttribute('data-cancel-order'), 'cancelled');
+        var id = btn.getAttribute('data-cancel-order');
+        if (!window.confirm('Huỷ đơn ' + id + '? Hàng sẽ được hoàn lại kho.')) return;
+        window.AppStore.updateOrderStatus(id, 'cancelled');
       });
     });
 
     root.querySelectorAll('[data-del-order]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        window.AppStore.deleteOrder(btn.getAttribute('data-del-order'));
+        var id = btn.getAttribute('data-del-order');
+        if (!window.confirm('Xoá vĩnh viễn đơn ' + id + '? Không khôi phục được.')) return;
+        window.AppStore.deleteOrder(id);
       });
     });
 

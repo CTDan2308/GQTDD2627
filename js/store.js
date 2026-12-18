@@ -1,174 +1,56 @@
 window.AppStore = (function () {
-  var STORAGE_KEY = 'gqtdd_pos_state_v2';
+  // Project Supabase (Settings → API). Key publishable được phép public:
+  // dữ liệu chỉ mở cho thành viên đang hoạt động đã đăng nhập (xem supabase/schema.sql).
+  var SUPABASE_URL = 'https://cexrveprktwhpmmholpf.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_kvqxG-s_vgg6v6Xnphd2gw_Azr35_4z';
+  var VERSION = '3.2.0';
   var SESSION_KEY = 'gqtdd_pos_session_v2';
-  var SYNC_CFG_KEY = 'gqtdd_pos_sync_cfg_v1';
-  var SUPABASE_TABLE = 'babaybite_state';
-  var SUPABASE_ROW_ID = 'main';
-  var POLL_INTERVAL_MS = 1500;
+  var TABLES = ['orders', 'products', 'staff', 'config', 'logs'];
+  var ROW_TABLES = ['staff', 'products']; // state[t] là mảng object có khoá id, ghi theo diff từng cột
+  var CONFIG_KEYS = ['brandName', 'categories', 'pickupPoints', 'quickLocations', 'shipZones', 'shifts', 'settings'];
+  var PAGE = 1000; // giới hạn số dòng mặc định của Supabase API cho mỗi lần select
+  // Mỗi thành viên là 1 user Supabase Auth do admin cấp (xem admin_create_staff trong supabase/schema.sql).
+  var EMAIL_DOMAIN = '@babaybite.example.com';
+  var PASSWORD_PREFIX = 'babaybite-';
 
-  // Baked-in cloud sync defaults so ALL devices sync automatically across any network (4G/Wi-Fi).
-  var DEFAULT_CLOUD_SYNC = {
-    supabaseUrl: 'https://xcljtypacuzhihqccjhf.supabase.co',
-    supabaseKey: 'sb_publishable_keEwxZbgVJ5CikUHFyhbrg_uDKETzMt'
-  };
-
-  function normalizeSupabaseUrl(raw) {
-    return String(raw || '')
-      .trim()
-      .replace(/\/+$/, '')
-      .replace(/\/rest\/v1$/i, '')
-      .replace(/\/+$/, '');
-  }
-
-  var channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('gqtdd_pos_sync') : null;
+  var utils = window.AppUtils;
+  var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
   var listeners = [];
+  var authed = false;
+  var authUid = null;
+  var readyWaiters = [];
+  var ready = false;
+  var loading = null;
+  var buffered = null; // sự kiện realtime đến trong lúc đang tải toàn bộ
+  var channel = null;
+  var hiddenAt = 0;
+  // Giá trị server đã biết (dòng DB / JSON) để chỉ ghi phần thực sự thay đổi.
+  var saved = { staff: {}, products: {}, config: {} };
   var syncStatus = {
-    mode: 'local', // 'cloud' | 'lan' | 'local'
-    status: 'local', // 'synced' | 'syncing' | 'error' | 'local'
-    label: 'Lưu cục bộ trên thiết bị',
-    detail: 'Chưa kết nối đồng bộ Cloud giữa các thiết bị',
-    lastSyncAt: 0,
-    lanUrl: ''
+    mode: 'cloud',
+    status: 'syncing',
+    label: 'Đang kết nối máy chủ',
+    detail: 'Supabase Cloud'
   };
-  var lanApiChecked = false;
-  var lanApiAvailable = false;
-  var isPulling = false;
-  var isPushing = false;
-  var pushQueued = false;
-  var pollTimer = null;
 
-  function loadSyncCfg() {
-    try {
-      var raw = localStorage.getItem(SYNC_CFG_KEY);
-      if (raw) return JSON.parse(raw) || {};
-    } catch (e) {
-      // Ignore
-    }
-    return {};
+  function clone(v) {
+    return JSON.parse(JSON.stringify(v));
   }
 
-  function saveSyncCfg(url, key) {
-    try {
-      localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({
-        supabaseUrl: normalizeSupabaseUrl(url),
-        supabaseKey: String(key || '').trim()
-      }));
-    } catch (e) {
-      // Ignore
-    }
+  function emptyState() {
+    var s = clone(window.AppSeedData.DEFAULTS);
+    s.version = VERSION;
+    s.staff = [];
+    s.products = [];
+    s.orders = [];
+    s.logs = [];
+    s.schedule = {};
+    return s;
   }
 
-  function importSyncFromHash() {
-    try {
-      var hash = window.location && window.location.hash ? window.location.hash : '';
-      var match = hash.match(/sync=([^&]+)/);
-      if (!match) return null;
-      var decoded = decodeURIComponent(escape(atob(decodeURIComponent(match[1]))));
-      var parsed = JSON.parse(decoded);
-      if (parsed && parsed.u && parsed.k) {
-        saveSyncCfg(parsed.u, parsed.k);
-        if (window.history && window.history.replaceState) {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
-        return {
-          supabaseUrl: normalizeSupabaseUrl(parsed.u),
-          supabaseKey: String(parsed.k).trim()
-        };
-      }
-    } catch (e) {
-      // Ignore invalid hash
-    }
-    return null;
-  }
-
-  var importedSync = importSyncFromHash();
-
-  function normalizeCategories(target) {
-    if (!target || !Array.isArray(target.categories)) return;
-    var norm = window.AppUtils && window.AppUtils.normalizeVi
-      ? window.AppUtils.normalizeVi
-      : function (s) { return String(s || '').toLowerCase().trim(); };
-    target.categories = target.categories
-      .filter(function (c) {
-        if (!c) return false;
-        var n = norm(c.name);
-        return c.id !== 'cat-combo' && n !== 'combo & qua tang' && n !== 'combo va qua tang';
-      })
-      .map(function (c) {
-        var n = norm(c.name);
-        if (c.id === 'cat-drink' || n === 'do uong dong chai') {
-          return { id: c.id, name: 'Đồ uống', icon: c.icon || 'cup' };
-        }
-        return c;
-      });
-    if (Array.isArray(target.products)) {
-      var fallbackCat = (target.categories.find(function (c) { return c.id === 'cat-snack'; }) || target.categories[0] || { id: 'cat-snack' }).id;
-      target.products.forEach(function (p) {
-        if (p && p.categoryId === 'cat-combo') {
-          p.categoryId = fallbackCat;
-        }
-      });
-    }
-  }
-
-  function applyDefaultSyncCfg(target) {
-    if (!target.settings) target.settings = {};
-    var savedCfg = loadSyncCfg();
-    if (importedSync) {
-      target.settings.supabaseUrl = normalizeSupabaseUrl(importedSync.supabaseUrl);
-      target.settings.supabaseKey = importedSync.supabaseKey;
-    } else if (!target.settings.supabaseUrl && savedCfg.supabaseUrl) {
-      target.settings.supabaseUrl = normalizeSupabaseUrl(savedCfg.supabaseUrl);
-      target.settings.supabaseKey = savedCfg.supabaseKey || '';
-    } else if (!target.settings.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseKey) {
-      target.settings.supabaseUrl = normalizeSupabaseUrl(DEFAULT_CLOUD_SYNC.supabaseUrl);
-      target.settings.supabaseKey = DEFAULT_CLOUD_SYNC.supabaseKey;
-    } else if (target.settings.supabaseUrl) {
-      target.settings.supabaseUrl = normalizeSupabaseUrl(target.settings.supabaseUrl);
-    }
-    if (window.AppSeedData && Array.isArray(window.AppSeedData.SHIP_ZONES)) {
-      target.shipZones = window.AppSeedData.SHIP_ZONES.map(function (z) {
-        return { id: z.id, label: z.label, fee: z.fee };
-      });
-    }
-    normalizeCategories(target);
-    if (!target.deletedOrders) target.deletedOrders = {};
-    if (!target.updatedAt) target.updatedAt = 0;
-    if (!target.metaUpdatedAt) target.metaUpdatedAt = target.updatedAt || 0;
-    if (!target.resetAt) target.resetAt = 0;
-  }
-
-  function loadState() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (parsed && parsed.staff && parsed.products && parsed.orders) {
-          applyDefaultSyncCfg(parsed);
-          return parsed;
-        }
-      }
-    } catch (e) {
-      // Fallback to seed data
-    }
-    var initial = window.AppSeedData.createInitialState(window.AppUtils.todayIso());
-    initial.updatedAt = 0;
-    initial.metaUpdatedAt = 0;
-    initial.resetAt = 0;
-    initial.deletedOrders = {};
-    applyDefaultSyncCfg(initial);
-    saveStateRaw(initial);
-    return initial;
-  }
-
-  function saveStateRaw(next) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch (e) {
-      // Ignore storage quota errors
-    }
-  }
+  var state = emptyState();
+  var session = loadSession();
 
   function loadSession() {
     try {
@@ -177,13 +59,7 @@ window.AppStore = (function () {
     } catch (e) {
       // Ignore
     }
-    return {
-      userId: null,
-      previewAsMember: false,
-      activeTab: 'orders',
-      soundOn: true,
-      notifyOn: true
-    };
+    return { previewAsMember: false, activeTab: 'orders', soundOn: true, notifyOn: true };
   }
 
   function saveSession() {
@@ -194,535 +70,351 @@ window.AppStore = (function () {
     }
   }
 
-  var state = loadState();
-  var session = loadSession();
-
   function emit() {
     listeners.forEach(function (fn) {
       fn(state, session);
     });
   }
 
-  function getSupabaseConfig() {
-    var cfg = state.settings || {};
-    var url = normalizeSupabaseUrl(cfg.supabaseUrl);
-    var key = String(cfg.supabaseKey || '').trim();
-    if (url && key) return { url: url, key: key };
-    var cached = loadSyncCfg();
-    if (cached.supabaseUrl && cached.supabaseKey) {
-      return { url: normalizeSupabaseUrl(cached.supabaseUrl), key: cached.supabaseKey };
-    }
-    if (DEFAULT_CLOUD_SYNC.supabaseUrl && DEFAULT_CLOUD_SYNC.supabaseKey) {
-      return {
-        url: normalizeSupabaseUrl(DEFAULT_CLOUD_SYNC.supabaseUrl),
-        key: DEFAULT_CLOUD_SYNC.supabaseKey.trim()
-      };
-    }
-    return null;
-  }
-
-  function setSyncStatus(patch) {
-    var changed = false;
-    Object.keys(patch).forEach(function (k) {
-      if (syncStatus[k] !== patch[k]) {
-        syncStatus[k] = patch[k];
-        if (k !== 'lastSyncAt') {
-          changed = true;
-        }
-      }
-    });
-    if (changed) emit();
-  }
-
-  function orderNumFromId(id) {
-    var m = String(id || '').match(/(\d+)$/);
-    return m ? Number(m[1]) : 0;
-  }
-
-  function mergeStates(local, remote) {
-    if (!remote || !remote.staff || !remote.products || !remote.orders) return local;
-    var localReset = Number(local.resetAt) || 0;
-    var remoteReset = Number(remote.resetAt) || 0;
-    if (remoteReset > localReset) {
-      var fresh = JSON.parse(JSON.stringify(remote));
-      applyDefaultSyncCfg(fresh);
-      return fresh;
-    }
-    if (localReset > remoteReset) {
-      return local;
-    }
-
-    var localMeta = Number(local.metaUpdatedAt || local.updatedAt) || 0;
-    var remoteMeta = Number(remote.metaUpdatedAt || remote.updatedAt) || 0;
-    var base = remoteMeta > localMeta ? JSON.parse(JSON.stringify(remote)) : JSON.parse(JSON.stringify(local));
-
-    // Merge deleted order tombstones
-    var mergedDeleted = {};
-    var lDel = local.deletedOrders || {};
-    var rDel = remote.deletedOrders || {};
-    Object.keys(lDel).forEach(function (k) { mergedDeleted[k] = Number(lDel[k]) || 0; });
-    Object.keys(rDel).forEach(function (k) {
-      var ts = Number(rDel[k]) || 0;
-      if (!mergedDeleted[k] || ts > mergedDeleted[k]) mergedDeleted[k] = ts;
-    });
-
-    // Merge orders per-ID by _updatedAt so concurrent PC + multi-phone actions never clobber each other
-    var orderMap = {};
-    var lTsFallback = Number(local.updatedAt) || 0;
-    var rTsFallback = Number(remote.updatedAt) || 0;
-    (remote.orders || []).forEach(function (o) {
-      if (!o || !o.id) return;
-      orderMap[o.id] = { order: JSON.parse(JSON.stringify(o)), ts: Number(o._updatedAt || rTsFallback) || 0 };
-    });
-    (local.orders || []).forEach(function (o) {
-      if (!o || !o.id) return;
-      var ts = Number(o._updatedAt || lTsFallback) || 0;
-      if (!orderMap[o.id] || ts > orderMap[o.id].ts) {
-        orderMap[o.id] = { order: JSON.parse(JSON.stringify(o)), ts: ts };
-      }
-    });
-
-    var mergedOrders = [];
-    Object.keys(orderMap).forEach(function (id) {
-      var entry = orderMap[id];
-      if (mergedDeleted[id] && mergedDeleted[id] >= entry.ts) return;
-      mergedOrders.push(entry.order);
-    });
-    mergedOrders.sort(function (a, b) {
-      if (a.date !== b.date) return String(b.date || '').localeCompare(String(a.date || ''));
-      if (a.time !== b.time) return String(b.time || '').localeCompare(String(a.time || ''));
-      return orderNumFromId(b.id) - orderNumFromId(a.id);
-    });
-
-    // Merge logs deduplicated by id
-    var logSeen = {};
-    var mergedLogs = [];
-    var combinedLogs = (remoteMeta > localMeta ? (remote.logs || []).concat(local.logs || []) : (local.logs || []).concat(remote.logs || []));
-    combinedLogs.forEach(function (l) {
-      if (!l || !l.id || logSeen[l.id]) return;
-      logSeen[l.id] = true;
-      mergedLogs.push(l);
-    });
-    mergedLogs.sort(function (a, b) {
-      if (a.date !== b.date) return String(b.date || '').localeCompare(String(a.date || ''));
-      if (a.time !== b.time) return String(b.time || '').localeCompare(String(a.time || ''));
-      return String(b.id || '').localeCompare(String(a.id || ''));
-    });
-    if (mergedLogs.length > 200) mergedLogs.length = 200;
-
-    base.orders = mergedOrders;
-    base.deletedOrders = mergedDeleted;
-    base.logs = mergedLogs;
-    base.nextOrderNum = Math.max(Number(local.nextOrderNum) || 1, Number(remote.nextOrderNum) || 1);
-    base.updatedAt = Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0);
-    base.metaUpdatedAt = Math.max(localMeta, remoteMeta);
-    base.resetAt = Math.max(localReset, remoteReset);
-
-    // Keep local Supabase connection config and current shipZones intact
-    var sb = getSupabaseConfig();
-    if (!base.settings) base.settings = {};
-    if (sb) {
-      base.settings.supabaseUrl = sb.url;
-      base.settings.supabaseKey = sb.key;
-    }
-    if (window.AppSeedData && Array.isArray(window.AppSeedData.SHIP_ZONES)) {
-      base.shipZones = window.AppSeedData.SHIP_ZONES.map(function (z) {
-        return { id: z.id, label: z.label, fee: z.fee };
-      });
-    }
-    normalizeCategories(base);
-    return base;
-  }
-
-  function applyRemoteState(remoteData, remoteUpdatedAt) {
-    if (!remoteData || !remoteData.staff || !remoteData.products || !remoteData.orders) return false;
-    var rTs = Number(remoteUpdatedAt || remoteData.updatedAt) || 0;
-    remoteData.updatedAt = rTs;
-    var prevJson = JSON.stringify(state);
-    var prevOrderCount = (state.orders || []).length;
-    var merged = mergeStates(state, remoteData);
-    var nextJson = JSON.stringify(merged);
-    if (nextJson === prevJson) return false;
-
-    state = merged;
-    saveStateRaw(state);
-    if (channel) {
-      try {
-        channel.postMessage({ type: 'state_updated' });
-      } catch (e) {
-        // Ignore
-      }
-    }
-    if (session.soundOn && (state.orders || []).length > prevOrderCount) {
-      window.AppUtils.playBeep();
-    }
+  function setSync(status, label, detail) {
+    if (syncStatus.status === status && syncStatus.label === label && syncStatus.detail === detail) return;
+    syncStatus.status = status;
+    syncStatus.label = label;
+    syncStatus.detail = detail;
     emit();
-    return true;
   }
 
-  function supabaseHeaders(key, extra) {
-    var h = {
-      apikey: key,
-      'Content-Type': 'application/json'
-    };
-    if (String(key || '').indexOf('sb_publishable_') !== 0) {
-      h.Authorization = 'Bearer ' + key;
-    }
-    if (extra) {
-      Object.keys(extra).forEach(function (k) { h[k] = extra[k]; });
-    }
-    return h;
+  function toast(msg) {
+    if (window.AppMain) window.AppMain.toast(msg);
   }
 
-  function readHttpError(res) {
-    return res.text().then(function (txt) {
-      var msg = 'HTTP ' + res.status;
-      try {
-        var j = JSON.parse(txt);
-        if (j && (j.message || j.error || j.hint)) {
-          msg += ': ' + [j.code, j.message || j.error, j.hint].filter(Boolean).join(' · ');
-        }
-      } catch (e) {
-        if (txt) msg += ': ' + txt.slice(0, 120);
-      }
-      throw new Error(msg);
+  // ── Chuyển đổi JS (camelCase) ↔ DB (snake_case) ─────────────────────
+
+  function toSnake(obj) {
+    var out = {};
+    Object.keys(obj).forEach(function (k) {
+      out[k.replace(/[A-Z]/g, function (c) { return '_' + c.toLowerCase(); })] = obj[k];
     });
+    return out;
   }
 
-  function fetchSupabaseRow(sb) {
-    var endpoint = sb.url + '/rest/v1/' + SUPABASE_TABLE + '?id=eq.' + encodeURIComponent(SUPABASE_ROW_ID) + '&select=data,updated_at';
-    return fetch(endpoint, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: supabaseHeaders(sb.key)
-    }).then(function (res) {
-      if (!res.ok) return readHttpError(res);
-      return res.json();
-    }).then(function (rows) {
-      if (Array.isArray(rows) && rows.length && rows[0] && rows[0].data) {
-        return { data: rows[0].data, updatedAt: Number(rows[0].updated_at || rows[0].data.updatedAt) || 0 };
-      }
-      return null;
+  function toCamel(row) {
+    var out = {};
+    Object.keys(row).forEach(function (k) {
+      out[k.replace(/_([a-z])/g, function (m, c) { return c.toUpperCase(); })] = row[k];
     });
+    return out;
   }
 
-  function pushToSupabase(sb) {
-    return fetchSupabaseRow(sb).then(function (remoteRow) {
-      if (remoteRow && remoteRow.data && remoteRow.updatedAt > 0) {
-        applyRemoteState(remoteRow.data, remoteRow.updatedAt);
-      }
-      if (!state.updatedAt) state.updatedAt = Date.now();
-      var endpoint = sb.url + '/rest/v1/' + SUPABASE_TABLE;
-      var payload = {
-        id: SUPABASE_ROW_ID,
-        data: state,
-        updated_at: Number(state.updatedAt) || Date.now()
-      };
-      return fetch(endpoint, {
-        method: 'POST',
-        headers: supabaseHeaders(sb.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify(payload)
-      }).then(function (res) {
-        if (!res.ok) return readHttpError(res);
-        setSyncStatus({
-          mode: 'cloud',
-          status: 'synced',
-          label: 'Đồng bộ Cloud (Mọi thiết bị)',
-          detail: 'Đang đồng bộ thời gian thực qua Supabase',
-          lastSyncAt: Date.now()
-        });
-      });
-    });
+  function orderFromDb(row) {
+    var o = toCamel(row);
+    o.discountValue = Number(o.discountValue) || 0;
+    o.id = 'ĐH' + row.num;
+    return o;
   }
 
-  function pullFromSupabase(sb) {
-    return fetchSupabaseRow(sb).then(function (remoteRow) {
-      if (remoteRow && remoteRow.data) {
-        var lTs = Number(state.updatedAt) || 0;
-        var changed = applyRemoteState(remoteRow.data, remoteRow.updatedAt);
-        if (lTs > remoteRow.updatedAt || (changed && Number(state.updatedAt) > remoteRow.updatedAt)) {
-          return pushToSupabase(sb);
-        }
-      } else {
-        if (!state.updatedAt) state.updatedAt = Date.now();
-        return pushToSupabase(sb);
-      }
-      setSyncStatus({
-        mode: 'cloud',
-        status: 'synced',
-        label: 'Đồng bộ Cloud (Mọi thiết bị)',
-        detail: 'Đang đồng bộ thời gian thực qua Supabase',
-        lastSyncAt: Date.now()
-      });
-    });
+  function orderToDb(o) {
+    var r = toSnake(o);
+    delete r.id;
+    delete r.num;
+    delete r.created_at;
+    return r;
   }
 
-  function isHttpOrigin() {
-    return typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol);
+  function setConfigOn(target, key, value) {
+    if (key.indexOf('schedule:') === 0) target.schedule[key.slice(9)] = value;
+    else if (key === 'shipZones') return; // Biểu phí ship cố định trong data.js (bản 17/12), bỏ qua giá trị cũ trong DB.
+    else if (key === 'categories') target.categories = normalizeCategories(value);
+    else if (CONFIG_KEYS.indexOf(key) !== -1) target[key] = value;
   }
 
-  function detectLanApi() {
-    if (!isHttpOrigin()) {
-      lanApiChecked = true;
-      lanApiAvailable = false;
-      return Promise.resolve(false);
-    }
-    if (lanApiChecked) return Promise.resolve(lanApiAvailable);
-    return fetch('/api/info', { method: 'GET', cache: 'no-store' })
-      .then(function (res) {
-        if (!res.ok) throw new Error('no-api');
-        return res.json();
+  // Bỏ danh mục "Combo & Quà tặng" (combo giờ tự áp) và đổi "Đồ uống đóng chai" thành "Đồ uống".
+  function normalizeCategories(list) {
+    if (!Array.isArray(list)) return list;
+    var norm = window.AppUtils.normalizeVi;
+    return list
+      .filter(function (c) {
+        if (!c) return false;
+        var n = norm(c.name);
+        return c.id !== 'cat-combo' && n !== 'combo & qua tang' && n !== 'combo va qua tang';
       })
-      .then(function (info) {
-        lanApiChecked = true;
-        lanApiAvailable = Boolean(info && info.sync);
-        if (lanApiAvailable) {
-          setSyncStatus({
-            mode: 'lan',
-            status: 'synced',
-            label: 'Đồng bộ LAN (cùng Wi-Fi)',
-            detail: info.lanUrl ? 'Mở trên thiết bị cùng Wi-Fi: ' + info.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
-            lanUrl: info.lanUrl || ''
-          });
-        }
-        return lanApiAvailable;
+      .map(function (c) {
+        if (c.id === 'cat-drink' || norm(c.name) === 'do uong dong chai') return { id: c.id, name: 'Đồ uống', icon: c.icon || 'cup' };
+        return c;
+      });
+  }
+
+  function configEntries() {
+    var out = {};
+    CONFIG_KEYS.forEach(function (k) { out[k] = state[k]; });
+    Object.keys(state.schedule || {}).forEach(function (d) { out['schedule:' + d] = state.schedule[d]; });
+    return out;
+  }
+
+  // ── Tải toàn bộ & áp thay đổi realtime ─────────────────────────────
+
+  function fetchAll(table, col, asc) {
+    var out = [];
+    function page(from) {
+      return sb.from(table).select('*').order(col, { ascending: asc }).range(from, from + PAGE - 1)
+        .then(function (res) {
+          if (res.error) throw res.error;
+          out = out.concat(res.data);
+          return res.data.length === PAGE ? page(from + PAGE) : out;
+        });
+    }
+    return page(0);
+  }
+
+  function loadAll() {
+    if (loading) return loading;
+    buffered = [];
+    loading = Promise.all([
+      fetchAll('staff', 'created_at', true),
+      fetchAll('products', 'created_at', true),
+      fetchAll('orders', 'num', false),
+      fetchAll('config', 'key', true),
+      sb.from('logs').select('*').order('id', { ascending: false }).limit(200).then(function (res) {
+        if (res.error) throw res.error;
+        return res.data;
       })
-      .catch(function () {
-        lanApiChecked = true;
-        lanApiAvailable = false;
-        return false;
+    ]).then(function (r) {
+      var fresh = emptyState();
+      saved = { staff: {}, products: {}, config: {} };
+      r[0].forEach(function (row) { saved.staff[row.id] = row; fresh.staff.push(toCamel(row)); });
+      r[1].forEach(function (row) { saved.products[row.id] = row; fresh.products.push(toCamel(row)); });
+      fresh.orders = r[2].map(orderFromDb);
+      r[3].forEach(function (row) {
+        saved.config[row.key] = JSON.stringify(row.value);
+        setConfigOn(fresh, row.key, row.value);
       });
-  }
-
-  function fetchLanState() {
-    return fetch('/api/state', { method: 'GET', cache: 'no-store' })
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      });
-  }
-
-  function pushToLan() {
-    return fetchLanState().then(function (payload) {
-      if (payload && payload.data && Number(payload.updatedAt) > 0) {
-        applyRemoteState(payload.data, payload.updatedAt);
-      }
-      if (!state.updatedAt) state.updatedAt = Date.now();
-      return fetch('/api/state', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updatedAt: Number(state.updatedAt) || Date.now(),
-          data: state
-        })
-      }).then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        setSyncStatus({
-          mode: 'lan',
-          status: 'synced',
-          label: 'Đồng bộ LAN (cùng Wi-Fi)',
-          detail: syncStatus.lanUrl ? 'Cùng Wi-Fi: ' + syncStatus.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
-          lastSyncAt: Date.now()
-        });
-      });
-    });
-  }
-
-  function pullFromLan() {
-    return fetchLanState().then(function (payload) {
-      if (payload && payload.data) {
-        var rTs = Number(payload.updatedAt || payload.data.updatedAt) || 0;
-        var lTs = Number(state.updatedAt) || 0;
-        applyRemoteState(payload.data, rTs);
-        if (lTs > rTs) {
-          return pushToLan();
-        }
-      } else {
-        if (!state.updatedAt) state.updatedAt = Date.now();
-        return pushToLan();
-      }
-      setSyncStatus({
-        mode: 'lan',
-        status: 'synced',
-        label: 'Đồng bộ LAN (cùng Wi-Fi)',
-        detail: syncStatus.lanUrl ? 'Cùng Wi-Fi: ' + syncStatus.lanUrl : 'Đang đồng bộ qua máy chủ cục bộ',
-        lastSyncAt: Date.now()
-      });
-    });
-  }
-
-  function pushRemote() {
-    if (typeof fetch !== 'function') return Promise.resolve();
-    if (isPushing) {
-      pushQueued = true;
-      return Promise.resolve();
-    }
-    var sb = getSupabaseConfig();
-    if (sb) {
-      isPushing = true;
-      return pushToSupabase(sb)
-        .catch(function (err) {
-          setSyncStatus({
-            mode: 'cloud',
-            status: 'error',
-            label: 'Lỗi đồng bộ Cloud',
-            detail: 'Kiểm tra Supabase URL/Key hoặc bảng ' + SUPABASE_TABLE + ' (' + err.message + ')'
-          });
-        })
-        .then(function () {
-          isPushing = false;
-          if (pushQueued) {
-            pushQueued = false;
-            pushRemote();
-          }
-        });
-    }
-    return detectLanApi().then(function (ok) {
-      if (!ok) return;
-      isPushing = true;
-      return pushToLan()
-        .catch(function () {
-          setSyncStatus({
-            mode: 'lan',
-            status: 'error',
-            label: 'Mất kết nối máy chủ LAN',
-            detail: 'Kiểm tra kết nối Wi-Fi với máy tính'
-          });
-        })
-        .then(function () {
-          isPushing = false;
-          if (pushQueued) {
-            pushQueued = false;
-            pushRemote();
-          }
-        });
-    });
-  }
-
-  function syncNow() {
-    if (typeof fetch !== 'function') return Promise.resolve(syncStatus);
-    if (isPulling) return Promise.resolve(syncStatus);
-    var sb = getSupabaseConfig();
-    if (sb) {
-      isPulling = true;
-      return pullFromSupabase(sb)
-        .catch(function (err) {
-          setSyncStatus({
-            mode: 'cloud',
-            status: 'error',
-            label: 'Lỗi đồng bộ Cloud',
-            detail: 'Kiểm tra cấu hình Supabase hoặc bảng ' + SUPABASE_TABLE + ' (' + err.message + ')'
-          });
-        })
-        .then(function () {
-          isPulling = false;
-          return syncStatus;
-        });
-    }
-    return detectLanApi().then(function (ok) {
-      if (!ok) {
-        setSyncStatus({
-          mode: 'local',
-          status: 'local',
-          label: 'Chỉ đồng bộ trên thiết bị này',
-          detail: 'Cấu hình Supabase trong Cài đặt để đồng bộ mọi thiết bị'
-        });
-        return syncStatus;
-      }
-      isPulling = true;
-      return pullFromLan()
-        .catch(function () {
-          setSyncStatus({
-            mode: 'lan',
-            status: 'error',
-            label: 'Mất kết nối máy chủ LAN',
-            detail: 'Kiểm tra kết nối Wi-Fi với máy tính'
-          });
-        })
-        .then(function () {
-          isPulling = false;
-          return syncStatus;
-        });
-    });
-  }
-
-  function startSyncLoop() {
-    if (pollTimer) return;
-    syncNow();
-    pollTimer = setInterval(function () {
-      if (document.visibilityState === 'hidden') return;
-      syncNow();
-    }, POLL_INTERVAL_MS);
-
-    window.addEventListener('focus', function () { syncNow(); });
-    window.addEventListener('online', function () { syncNow(); });
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') syncNow();
-    });
-  }
-
-  function getSyncStatus() {
-    return syncStatus;
-  }
-
-  function getShareSyncUrl() {
-    var base = syncStatus.lanUrl || (window.location.origin + window.location.pathname);
-    var sb = getSupabaseConfig();
-    if (sb) {
-      try {
-        var encoded = encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({ u: sb.url, k: sb.key })))));
-        return (window.location.origin + window.location.pathname) + '#sync=' + encoded;
-      } catch (e) {
-        return base;
-      }
-    }
-    return base;
-  }
-
-  function commit(logActor, logText, opts) {
-    var now = Date.now();
-    if (logText) {
-      state.logs.unshift({
-        id: 'log-' + now + '-' + Math.floor(Math.random() * 1000),
-        date: window.AppUtils.todayIso(),
-        time: window.AppUtils.nowTimeStr(),
-        actor: logActor || 'Hệ thống',
-        action: logText
-      });
-      if (state.logs.length > 200) state.logs.length = 200;
-    }
-    state.updatedAt = now;
-    if (!opts || !opts.orderOnly) {
-      state.metaUpdatedAt = now;
-    }
-    if (state.settings) {
-      saveSyncCfg(state.settings.supabaseUrl, state.settings.supabaseKey);
-    }
-    saveStateRaw(state);
-    if (channel) {
-      try {
-        channel.postMessage({ type: 'state_updated' });
-      } catch (e) {
-        // Ignore
-      }
-    }
-    emit();
-    pushRemote();
-  }
-
-  if (channel) {
-    channel.onmessage = function () {
-      state = loadState();
+      fresh.logs = r[4];
+      Object.keys(fresh).forEach(function (k) { state[k] = fresh[k]; }); // giữ nguyên object state mà view đang tham chiếu
+      ready = true;
+      var pending = buffered;
+      buffered = null;
+      pending.forEach(function (ev) { applyChange(ev.table, ev.type, ev.row, ev.old, true); });
+      setSync('synced', 'Đồng bộ Cloud (Mọi thiết bị)', 'Realtime qua Supabase');
+      flushReady(null);
+      // Tài khoản bị khoá/xoá: database không trả dữ liệu cho người này → đăng xuất.
+      if (authed && !getCurrentUser()) sb.auth.signOut();
       emit();
-    };
+    }).catch(function (err) {
+      buffered = null;
+      setSync('error', 'Lỗi tải dữ liệu', err.message || String(err));
+      flushReady(err);
+    }).then(function () {
+      loading = null;
+      return syncStatus;
+    });
+    return loading;
   }
 
-  window.addEventListener('storage', function (ev) {
-    if (ev.key === STORAGE_KEY) {
-      state = loadState();
+  function flushReady(err) {
+    var waiters = readyWaiters;
+    readyWaiters = [];
+    waiters.forEach(function (w) { if (err) w.reject(err); else w.resolve(); });
+  }
+
+  function whenReady() {
+    if (ready) return Promise.resolve();
+    return new Promise(function (resolve, reject) { readyWaiters.push({ resolve: resolve, reject: reject }); });
+  }
+
+  function applyChange(table, type, row, old, quiet) {
+    if (buffered) {
+      buffered.push({ table: table, type: type, row: row, old: old });
+      return;
+    }
+    if (table === 'orders') {
+      var num = Number((row && row.num) || (old && old.num));
+      var idx = state.orders.findIndex(function (o) { return o.num === num; });
+      if (type === 'DELETE') {
+        if (idx !== -1) state.orders.splice(idx, 1);
+        return;
+      }
+      var o = orderFromDb(row);
+      if (idx !== -1) {
+        state.orders[idx] = o;
+        return;
+      }
+      state.orders.push(o);
+      state.orders.sort(function (a, b) { return b.num - a.num; });
+      if (!quiet && type === 'INSERT' && session.soundOn) utils.playBeep();
+      return;
+    }
+    if (table === 'logs') {
+      if (type === 'INSERT' && !state.logs.some(function (l) { return l.id === row.id; })) {
+        state.logs.unshift(row);
+        if (state.logs.length > 200) state.logs.length = 200;
+      }
+      return;
+    }
+    if (table === 'config') {
+      if (type === 'DELETE') return;
+      saved.config[row.key] = JSON.stringify(row.value);
+      setConfigOn(state, row.key, row.value);
+      return;
+    }
+    // staff / products
+    var id = (row && row.id) || (old && old.id);
+    var list = state[table];
+    var i = list.findIndex(function (x) { return x.id === id; });
+    if (type === 'DELETE') {
+      delete saved[table][id];
+      if (i !== -1) list.splice(i, 1);
+      return;
+    }
+    saved[table][id] = row;
+    if (i === -1) list.push(toCamel(row));
+    else list[i] = toCamel(row);
+  }
+
+  function startRealtime() {
+    if (channel) return;
+    setSync('syncing', 'Đang kết nối máy chủ', 'Supabase Realtime');
+    channel = sb.channel('babaybite-db');
+    TABLES.forEach(function (t) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, function (p) {
+        var row = p.new && Object.keys(p.new).length ? p.new : null;
+        applyChange(t, p.eventType, row, p.old);
+        if (!buffered) emit();
+      });
+    });
+    loadAll(); // tải ngay, không chờ websocket
+    channel.subscribe(function (status) {
+      // SUBSCRIBED cả lần đầu và mỗi lần nối lại → tải lại để không sót thay đổi lúc mất kết nối.
+      if (status === 'SUBSCRIBED') loadAll();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        setSync('error', 'Mất kết nối máy chủ', 'Đang thử kết nối lại…');
+      }
+    });
+  }
+
+  function stopRealtime() {
+    if (channel) sb.removeChannel(channel);
+    channel = null;
+  }
+
+  sb.auth.onAuthStateChange(function (event, sess) {
+    var was = authed;
+    authed = Boolean(sess);
+    authUid = sess && sess.user ? sess.user.id : null;
+    // Không gọi Supabase trực tiếp trong callback auth (khuyến nghị của supabase-js).
+    setTimeout(function () {
+      if (authed && !was) startRealtime();
+      if (!authed && was) {
+        stopRealtime();
+        ready = false;
+        var fresh = emptyState();
+        Object.keys(fresh).forEach(function (k) { state[k] = fresh[k]; });
+      }
       emit();
+    }, 0);
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+    } else if (authed && hiddenAt && Date.now() - hiddenAt > 60000) {
+      loadAll(); // điện thoại tắt màn hình lâu: socket có thể đã chết mà chưa biết
     }
   });
+
+  // ── Ghi dữ liệu ─────────────────────────────────────────────────────
+
+  // Chạy các lệnh ghi; lỗi thì báo và tải lại từ server để không lệch dữ liệu. Trả về true nếu thành công.
+  function settle(jobs) {
+    return Promise.all(jobs).then(function (results) {
+      var bad = results.find(function (r) { return r && r.error; });
+      if (bad) throw bad.error;
+      return true;
+    }).catch(function (err) {
+      toast('Lỗi lưu dữ liệu: ' + (err.message || err) + ' — đang tải lại');
+      return loadAll().then(function () { return false; });
+    });
+  }
+
+  function addLog(actor, action) {
+    return sb.from('logs').insert({
+      date: utils.todayIso(),
+      time: utils.nowTimeStr(),
+      actor: actor || 'Hệ thống',
+      action: action
+    });
+  }
+
+  // View sửa trực tiếp state (nhân sự, sản phẩm, cấu hình, lịch ca) rồi gọi commit: chỉ phần khác server được ghi.
+  function commit(logActor, logText) {
+    if (!ready) {
+      toast('Chưa tải xong dữ liệu, thử lại sau giây lát');
+      return Promise.resolve(false);
+    }
+    var jobs = [];
+    ROW_TABLES.forEach(function (t) {
+      var seen = {};
+      state[t].forEach(function (obj) {
+        var row = toSnake(obj);
+        delete row.created_at;
+        seen[row.id] = true;
+        var prev = saved[t][row.id];
+        if (!prev) {
+          jobs.push(sb.from(t).insert(row));
+          saved[t][row.id] = row;
+          return;
+        }
+        var patch = {};
+        var changed = false;
+        Object.keys(row).forEach(function (k) {
+          if (JSON.stringify(row[k]) !== JSON.stringify(prev[k])) {
+            patch[k] = row[k];
+            changed = true;
+          }
+        });
+        if (changed) {
+          jobs.push(sb.from(t).update(patch).eq('id', row.id));
+          saved[t][row.id] = Object.assign({}, prev, patch);
+        }
+      });
+      Object.keys(saved[t]).forEach(function (id) {
+        if (!seen[id]) {
+          jobs.push(sb.from(t).delete().eq('id', id));
+          delete saved[t][id];
+        }
+      });
+    });
+    var cfg = configEntries();
+    Object.keys(cfg).forEach(function (key) {
+      var json = JSON.stringify(cfg[key]);
+      if (saved.config[key] !== json) {
+        jobs.push(sb.from('config').upsert({ key: key, value: cfg[key], updated_at: new Date().toISOString() }));
+        saved.config[key] = json;
+      }
+    });
+    if (logText) jobs.push(addLog(logActor, logText));
+    emit();
+    return settle(jobs);
+  }
+
+  function actorName() {
+    var user = getCurrentUser();
+    return user ? user.name : 'Hệ thống';
+  }
+
+  function findOrder(orderId) {
+    return state.orders.find(function (o) { return o.id === orderId; });
+  }
+
+  // Cập nhật lạc quan trên máy này rồi ghi đúng các cột thay đổi của 1 đơn.
+  function patchOrder(order, patch, logText) {
+    Object.assign(order, patch);
+    emit();
+    var jobs = [sb.from('orders').update(orderToDb(patch)).eq('num', order.num)];
+    if (logText) jobs.push(addLog(actorName(), logText));
+    return settle(jobs);
+  }
+
+  // ── Truy vấn trạng thái ────────────────────────────────────────────
 
   function subscribe(fn) {
     listeners.push(fn);
@@ -736,13 +428,17 @@ window.AppStore = (function () {
     return session;
   }
 
+  function isSignedIn() {
+    return authed;
+  }
+
+  function isReady() {
+    return ready;
+  }
+
   function getCurrentUser() {
-    if (!session.userId) return null;
-    return (
-      state.staff.find(function (s) {
-        return s.id === session.userId && s.active;
-      }) || null
-    );
+    if (!authUid) return null;
+    return state.staff.find(function (s) { return s.authId === authUid && s.active; }) || null;
   }
 
   function isAdminView() {
@@ -751,7 +447,7 @@ window.AppStore = (function () {
   }
 
   function getActiveShift(timeStr) {
-    var now = timeStr || window.AppUtils.nowTimeStr();
+    var now = timeStr || utils.nowTimeStr();
     return (
       state.shifts.find(function (sh) {
         return now >= sh.start && now <= sh.end;
@@ -760,7 +456,7 @@ window.AppStore = (function () {
   }
 
   function getUserShiftRole(userId, dateIso, shiftId) {
-    var date = dateIso || window.AppUtils.todayIso();
+    var date = dateIso || utils.todayIso();
     var sh = shiftId || getActiveShift().id;
     var dayMap = (state.schedule && state.schedule[date]) || {};
     var slot = dayMap[sh] || {};
@@ -771,7 +467,7 @@ window.AppStore = (function () {
   }
 
   function getActiveShiftStaff(dateIso, shiftId) {
-    var date = dateIso || window.AppUtils.todayIso();
+    var date = dateIso || utils.todayIso();
     var shiftObj = shiftId
       ? state.shifts.find(function (s) { return s.id === shiftId; }) || getActiveShift()
       : getActiveShift();
@@ -783,9 +479,7 @@ window.AppStore = (function () {
     ['truc_don', 'truong_ca', 'shipper'].forEach(function (roleKey) {
       (slot[roleKey] || []).forEach(function (uid) {
         if (seen[uid]) return;
-        var st = state.staff.find(function (s) {
-          return s.id === uid && s.active;
-        });
+        var st = state.staff.find(function (s) { return s.id === uid && s.active; });
         if (st) {
           seen[uid] = true;
           entries.push({ staff: st, role: roleKey });
@@ -804,7 +498,7 @@ window.AppStore = (function () {
   }
 
   function getActiveShiftShippers(dateIso, shiftId) {
-    var date = dateIso || window.AppUtils.todayIso();
+    var date = dateIso || utils.todayIso();
     var shiftObj = shiftId
       ? state.shifts.find(function (s) { return s.id === shiftId; }) || getActiveShift()
       : getActiveShift();
@@ -819,36 +513,67 @@ window.AppStore = (function () {
     });
   }
 
+  function getSyncStatus() {
+    return syncStatus;
+  }
+
+  function syncNow() {
+    return loadAll();
+  }
+
+  // ── Đăng nhập: tên đăng nhập + PIN, như năm ngoái ─────────────────
+
+  // Trả về Promise<staff|null>; null = sai tên/PIN hoặc tài khoản đã ngừng hoạt động.
   function login(username, pin) {
-    var cleanUser = String(username || '').trim().toLowerCase();
-    var found = state.staff.find(function (s) {
-      return s.active && s.username.toLowerCase() === cleanUser && s.pin === pin;
+    var email = String(username || '').trim().toLowerCase() + EMAIL_DOMAIN;
+    return sb.auth.signInWithPassword({ email: email, password: PASSWORD_PREFIX + pin }).then(function (res) {
+      if (res.error) {
+        if (/invalid login credentials/i.test(res.error.message)) return null;
+        throw res.error;
+      }
+      return whenReady().then(function () {
+        var found = getCurrentUser();
+        if (!found) return null;
+        session.previewAsMember = false;
+        var role = getUserShiftRole(found.id);
+        if (found.isAdmin) session.activeTab = 'orders';
+        else if (role === 'shipper') session.activeTab = 'delivery';
+        else if (role === 'truong_ca') session.activeTab = 'orders';
+        else session.activeTab = 'orders';
+        saveSession();
+        emit();
+        return found;
+      });
     });
-    if (!found) return null;
-    session.userId = found.id;
-    session.previewAsMember = false;
-    var role = getUserShiftRole(found.id);
-    if (found.isAdmin) {
-      session.activeTab = 'orders';
-    } else if (role === 'shipper') {
-      session.activeTab = 'delivery';
-    } else if (role === 'truc_don') {
-      session.activeTab = 'orders';
-    } else if (role === 'truong_ca') {
-      session.activeTab = 'orders';
-    } else {
-      session.activeTab = 'orders';
-    }
-    saveSession();
-    emit();
-    return found;
   }
 
   function logout() {
-    session.userId = null;
     session.previewAsMember = false;
     saveSession();
-    emit();
+    var before = window.AppPush ? window.AppPush.beforeLogout() : Promise.resolve();
+    return before.then(function () {
+      return sb.auth.signOut();
+    });
+  }
+
+  function rpc(fn, args) {
+    return sb.rpc(fn, args).then(function (res) {
+      if (res.error) throw res.error;
+      return res.data;
+    });
+  }
+
+  // Admin cấp tài khoản mới; dòng nhân sự về qua realtime. Trả về Promise<id>.
+  function createStaff(username, name, pin, isAdmin) {
+    return rpc('admin_create_staff', { p_username: username, p_name: name, p_pin: String(pin || ''), p_is_admin: Boolean(isAdmin) })
+      .then(function (id) {
+        var me = getCurrentUser();
+        return addLog(me ? me.name : 'Hệ thống', 'Cấp tài khoản ' + username + ' (' + name + ')').then(function () { return id; });
+      });
+  }
+
+  function setStaffPin(staffId, pin) {
+    return rpc('admin_set_pin', { p_staff_id: staffId, p_pin: String(pin || '') });
   }
 
   function setTab(tab) {
@@ -874,21 +599,15 @@ window.AppStore = (function () {
     emit();
   }
 
-  function toggleNotify() {
-    session.notifyOn = !session.notifyOn;
-    saveSession();
-    emit();
-  }
+  // ── Đơn hàng ────────────────────────────────────────────────────────
 
+  // Trả về Promise<order>; mã đơn do database cấp. Tồn kho do trigger trong database trừ.
   function createOrder(payload) {
-    var now = Date.now();
     var user = getCurrentUser();
     var shiftInfo = getActiveShiftStaff();
     var creatorStaff = null;
     if (payload.createdBy) {
-      creatorStaff = state.staff.find(function (s) {
-        return s.id === payload.createdBy && s.active;
-      }) || null;
+      creatorStaff = state.staff.find(function (s) { return s.id === payload.createdBy && s.active; }) || null;
     }
     if (!creatorStaff) {
       if (user && shiftInfo.entries.some(function (e) { return e.staff.id === user.id; })) {
@@ -900,9 +619,7 @@ window.AppStore = (function () {
       }
     }
     var createdById = creatorStaff ? creatorStaff.id : '';
-    var actorName = creatorStaff ? creatorStaff.name : (user ? user.name : 'Hệ thống');
-    var orderId = 'ĐH' + state.nextOrderNum;
-    state.nextOrderNum += 1;
+    var actor = creatorStaff ? creatorStaff.name : (user ? user.name : 'Hệ thống');
 
     var assignedShipperId = payload.orderType === 'ship' ? (payload.shipperId || '') : '';
     var assignedShipper = assignedShipperId
@@ -923,10 +640,8 @@ window.AppStore = (function () {
     }
 
     var newOrder = {
-      id: orderId,
-      _updatedAt: now,
-      date: window.AppUtils.todayIso(),
-      time: window.AppUtils.nowTimeStr(),
+      date: utils.todayIso(),
+      time: utils.nowTimeStr(),
       customerName: payload.customerName,
       customerPhone: payload.customerPhone || '',
       orderType: payload.orderType || 'ship',
@@ -955,157 +670,90 @@ window.AppStore = (function () {
       })
     };
 
-    var comboInfo = window.AppUtils.calcOrderCombos(newOrder);
+    var comboInfo = utils.calcOrderCombos(newOrder);
     if (comboInfo.combos.length) {
       newOrder.appliedCombos = comboInfo.combos.map(function (c) {
         return { id: c.id, name: c.name, qty: c.qty, unitPrice: c.unitPrice, savings: c.savings };
       });
     }
-
-    // Deduct stock immediately
-    newOrder.items.forEach(function (it) {
-      var prod = state.products.find(function (p) {
-        return p.id === it.productId;
-      });
-      if (prod) {
-        prod.stock = Math.max(0, (Number(prod.stock) || 0) - it.qty);
-      }
-    });
-
-    state.orders.unshift(newOrder);
-    var schedLabel = window.AppUtils.formatScheduledLabel(newOrder.scheduledDate, newOrder.scheduledTime);
-    var destText =
-      initialStatus === 'delivering' && assignedShipper
-        ? 'phân công Shipper ' + assignedShipper.name
-        : initialStatus === 'waiting_shipper'
-          ? 'chờ Trực đơn phân công Shipper'
-          : initialStatus === 'scheduled'
-            ? 'lưu vào Đặt trước (' + schedLabel + ')'
-            : 'chờ khách nhận tại quầy';
     var comboText = comboInfo.combos.length
       ? ' · Áp ' + comboInfo.combos.map(function (c) { return c.qty + 'x ' + c.name; }).join(', ')
       : '';
-    var onBehalf = user && creatorStaff && user.id !== creatorStaff.id ? ' · nhập bởi ' + user.name : '';
-    commit(actorName, 'Tạo đơn ' + orderId + ' (' + destText + ', VietQR)' + comboText + onBehalf);
-    if (session.soundOn) window.AppUtils.playBeep();
-    return newOrder;
+
+    return sb.from('orders').insert(orderToDb(newOrder)).select().single().then(function (res) {
+      if (res.error) throw res.error;
+      applyChange('orders', 'INSERT', res.data, null);
+      emit();
+      var created = orderFromDb(res.data);
+      var destText =
+        initialStatus === 'delivering' && assignedShipper
+          ? 'phân công Shipper ' + assignedShipper.name
+          : initialStatus === 'waiting_shipper'
+            ? 'chờ Trực đơn phân công Shipper'
+            : initialStatus === 'scheduled'
+              ? 'lưu vào Đặt trước (' + utils.formatScheduledLabel(created.scheduledDate, created.scheduledTime) + ')'
+              : 'chờ khách nhận tại quầy';
+      var onBehalf = user && creatorStaff && user.id !== creatorStaff.id ? ' · nhập bởi ' + user.name : '';
+      addLog(actor, 'Tạo đơn ' + created.id + ' (' + destText + ', VietQR)' + comboText + onBehalf).then(function () {});
+      return created;
+    });
   }
 
   function assignOrderShipper(orderId, shipperId) {
-    var user = getCurrentUser();
-    var actorName = user ? user.name : 'Hệ thống';
-    var order = state.orders.find(function (o) {
-      return o.id === orderId;
-    });
+    var order = findOrder(orderId);
     if (!order || order.orderType !== 'ship') return;
-
     var cleanId = shipperId || '';
     var sp = cleanId ? state.staff.find(function (s) { return s.id === cleanId; }) : null;
-    order.shipperId = cleanId;
-    order._updatedAt = Date.now();
-
-    if (cleanId && order.status === 'waiting_shipper') {
-      order.status = 'delivering';
-    } else if (!cleanId && (order.status === 'delivering' || order.status === 'picked_up')) {
-      order.status = 'waiting_shipper';
-    }
-
-    var actionText = sp
+    var patch = { shipperId: cleanId };
+    if (cleanId && order.status === 'waiting_shipper') patch.status = 'delivering';
+    else if (!cleanId && (order.status === 'delivering' || order.status === 'picked_up')) patch.status = 'waiting_shipper';
+    patchOrder(order, patch, sp
       ? 'Phân công Shipper ' + sp.name + ' cho đơn ' + orderId
-      : 'Gỡ phân công Shipper của đơn ' + orderId;
-    commit(actorName, actionText, { orderOnly: true });
+      : 'Gỡ phân công Shipper của đơn ' + orderId);
   }
 
   function updateOrderStatus(orderId, nextStatus, extra) {
-    var user = getCurrentUser();
-    var actorName = user ? user.name : 'Hệ thống';
-    var order = state.orders.find(function (o) {
-      return o.id === orderId;
-    });
+    var order = findOrder(orderId);
     if (!order) return;
-
-    var touchedStock = false;
-    // Restore stock if cancelling
-    if (nextStatus === 'cancelled' && order.status !== 'cancelled') {
-      touchedStock = true;
-      order.items.forEach(function (it) {
-        var prod = state.products.find(function (p) {
-          return p.id === it.productId;
-        });
-        if (prod) prod.stock = (Number(prod.stock) || 0) + it.qty;
-      });
-    }
-
-    order.status = nextStatus;
-    order._updatedAt = Date.now();
-    if (extra && extra.shipperId !== undefined) {
-      order.shipperId = extra.shipperId;
-    }
-    if (extra && extra.isPaid !== undefined) {
-      order.isPaid = extra.isPaid;
-    }
-    var label = window.AppUtils.statusMeta(nextStatus).label;
+    var patch = { status: nextStatus };
+    if (extra && extra.shipperId !== undefined) patch.shipperId = extra.shipperId;
+    if (extra && extra.isPaid !== undefined) patch.isPaid = extra.isPaid;
     var paySuffix = '';
     if (nextStatus === 'completed' && extra && extra.isPaid !== undefined) {
       paySuffix = extra.isPaid ? ' (Đã thu tiền)' : ' (Chưa thu tiền)';
     }
-    commit(actorName, 'Cập nhật ' + orderId + ' -> ' + label + paySuffix, { orderOnly: !touchedStock });
+    patchOrder(order, patch, 'Cập nhật ' + orderId + ' -> ' + utils.statusMeta(nextStatus).label + paySuffix);
   }
 
   function updateOrderDetails(orderId, patch) {
-    var user = getCurrentUser();
-    var actorName = user ? user.name : 'Hệ thống';
-    var order = state.orders.find(function (o) {
-      return o.id === orderId;
-    });
+    var order = findOrder(orderId);
     if (!order) return;
-    Object.assign(order, patch);
-    order._updatedAt = Date.now();
+    var full = Object.assign({}, patch);
     if (order.orderType === 'ship') {
-      if (order.shipperId && order.status === 'waiting_shipper') {
-        order.status = 'delivering';
-      } else if (!order.shipperId && (order.status === 'delivering' || order.status === 'picked_up')) {
-        order.status = 'waiting_shipper';
-      }
+      var shipperId = full.shipperId !== undefined ? full.shipperId : order.shipperId;
+      if (shipperId && order.status === 'waiting_shipper') full.status = 'delivering';
+      else if (!shipperId && (order.status === 'delivering' || order.status === 'picked_up')) full.status = 'waiting_shipper';
     }
-    commit(actorName, 'Chỉnh sửa thông tin đơn ' + orderId, { orderOnly: true });
+    patchOrder(order, full, 'Chỉnh sửa thông tin đơn ' + orderId);
   }
 
   function deleteOrder(orderId) {
-    var user = getCurrentUser();
-    var actorName = user ? user.name : 'Hệ thống';
-    state.orders = state.orders.filter(function (o) {
-      return o.id !== orderId;
-    });
-    if (!state.deletedOrders) state.deletedOrders = {};
-    state.deletedOrders[orderId] = Date.now();
-    commit(actorName, 'Xoá đơn ' + orderId, { orderOnly: true });
-  }
-
-  function resetDemoData() {
-    var sb = getSupabaseConfig();
-    var now = Date.now();
-    var initial = window.AppSeedData.createInitialState(window.AppUtils.todayIso());
-    if (sb) {
-      initial.settings.supabaseUrl = sb.url;
-      initial.settings.supabaseKey = sb.key;
-    }
-    initial.updatedAt = now;
-    initial.metaUpdatedAt = now;
-    initial.resetAt = now;
-    initial.deletedOrders = {};
-    state = initial;
-    saveStateRaw(state);
+    var order = findOrder(orderId);
+    if (!order) return;
+    state.orders = state.orders.filter(function (o) { return o !== order; });
     emit();
-    pushRemote();
+    settle([
+      sb.from('orders').delete().eq('num', order.num),
+      addLog(actorName(), 'Xoá đơn ' + orderId)
+    ]);
   }
-
-  startSyncLoop();
 
   return {
     subscribe: subscribe,
     getState: getState,
     getSession: getSession,
+    isSignedIn: isSignedIn,
+    isReady: isReady,
     getCurrentUser: getCurrentUser,
     isAdminView: isAdminView,
     getActiveShift: getActiveShift,
@@ -1113,20 +761,21 @@ window.AppStore = (function () {
     getActiveShiftStaff: getActiveShiftStaff,
     getActiveShiftShippers: getActiveShiftShippers,
     getSyncStatus: getSyncStatus,
-    getShareSyncUrl: getShareSyncUrl,
     syncNow: syncNow,
     login: login,
+    createStaff: createStaff,
+    setStaffPin: setStaffPin,
     logout: logout,
     setTab: setTab,
     togglePreviewAsMember: togglePreviewAsMember,
     toggleSound: toggleSound,
-    toggleNotify: toggleNotify,
+    rpc: rpc,
+    pushFunctionUrl: SUPABASE_URL + '/functions/v1/push-notify',
     createOrder: createOrder,
     assignOrderShipper: assignOrderShipper,
     updateOrderStatus: updateOrderStatus,
     updateOrderDetails: updateOrderDetails,
     deleteOrder: deleteOrder,
-    commit: commit,
-    resetDemoData: resetDemoData
+    commit: commit
   };
 })();
