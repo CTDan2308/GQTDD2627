@@ -3,7 +3,7 @@ window.AppStore = (function () {
   // dữ liệu chỉ mở cho thành viên đang hoạt động đã đăng nhập (xem supabase/schema.sql).
   var SUPABASE_URL = 'https://cexrveprktwhpmmholpf.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_kvqxG-s_vgg6v6Xnphd2gw_Azr35_4z';
-  var VERSION = '3.2.0';
+  var VERSION = '3.3.1';
   var SESSION_KEY = 'gqtdd_pos_session_v2';
   var TABLES = ['orders', 'products', 'staff', 'config', 'logs'];
   var ROW_TABLES = ['staff', 'products']; // state[t] là mảng object có khoá id, ghi theo diff từng cột
@@ -771,6 +771,7 @@ window.AppStore = (function () {
     toggleSound: toggleSound,
     rpc: rpc,
     pushFunctionUrl: SUPABASE_URL + '/functions/v1/push-notify',
+    client: sb, // dùng chung phiên đăng nhập cho js/chat.js (không tạo client Supabase thứ 2)
     createOrder: createOrder,
     assignOrderShipper: assignOrderShipper,
     updateOrderStatus: updateOrderStatus,

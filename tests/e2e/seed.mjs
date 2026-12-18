@@ -40,5 +40,5 @@ export function seed() {
     { key: 'schedule:' + iso(tomorrow), value: day }
   ];
 
-  return { staff, products, orders: [], config, logs: [] };
+  return { staff, products, orders: [], config, logs: [], chat_messages: [], chat_reads: [] };
 }

@@ -6,6 +6,8 @@ window.AppMain = (function () {
   var qrModal = null;
   var shellMounted = false;
   var lastRenderedTab = null;
+  var lastViewHtml = null;
+  var rafId = 0;
 
   function ensureOverlays() {
     if (!toastRoot) {
@@ -107,23 +109,24 @@ window.AppMain = (function () {
     var unpaidShipCount = state.orders.filter(function (o) {
       return o.orderType === 'ship' && o.status === 'completed' && !o.isPaid;
     }).length;
-    var isShipperOnly = !isAdmin && shiftRole === 'shipper';
     var completedCount = state.orders.filter(function (o) {
-      if (o.status !== 'completed' || !o.isPaid) return false;
-      if (isShipperOnly && o.orderType !== 'ship') return false;
-      return true;
+      return o.status === 'completed' && o.isPaid;
     }).length;
+    var desk = isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don';
+    var ops = 'Vận hành';
+    var mgmt = 'Quản lý';
 
     var all = [
-      { id: 'dashboard', label: 'Tổng quan', icon: 'dashboard', show: isAdmin },
-      { id: 'orders', label: 'Trực đơn', icon: 'orders', count: activeCount, show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' },
-      { id: 'delivery', label: 'Giao hàng', icon: 'truck', count: waitingShipCount, show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
-      { id: 'unpaid', label: 'Đơn chưa thu tiền', icon: 'clock', count: unpaidShipCount, countVariant: 'red', show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
-      { id: 'completed', label: 'Đơn đã hoàn thành', icon: 'check', count: completedCount, countVariant: 'green', show: isAdmin || shiftRole === 'truong_ca' || shiftRole === 'truc_don' || shiftRole === 'shipper' },
-      { id: 'staff_kpi', label: 'Nhân sự & KPI', icon: 'users', show: true },
-      { id: 'reports', label: 'Báo cáo', icon: 'chart', show: isAdmin },
-      { id: 'leaderboard', label: 'Bảng xếp hạng', icon: 'trophy', show: true },
-      { id: 'settings', label: 'Cài đặt', icon: 'settings', show: isAdmin }
+      { id: 'dashboard', group: ops, label: 'Tổng quan', sub: 'Doanh thu và đơn trong ngày', icon: 'dashboard', show: isAdmin },
+      { id: 'orders', group: ops, label: 'Trực đơn', sub: 'Tạo đơn và theo dõi hàng chờ', icon: 'orders', count: activeCount, show: desk },
+      { id: 'delivery', group: ops, label: 'Giao hàng', sub: 'Phân shipper và theo dõi giao hàng', icon: 'truck', count: waitingShipCount, show: desk },
+      { id: 'unpaid', group: ops, label: 'Đơn chưa thu tiền', sub: 'Đơn đã giao, chờ thu tiền', icon: 'clock', count: unpaidShipCount, countVariant: 'red', show: desk },
+      { id: 'completed', group: ops, label: 'Đơn đã hoàn thành', sub: 'Đơn đã giao và đã thu tiền', icon: 'check', count: completedCount, countVariant: 'green', show: desk },
+      { id: 'shipper', group: ops, label: 'Màn shipper', sub: isAdmin ? 'Xem trước màn hình của shipper' : 'Đơn của bạn trong ca', icon: 'truck', show: isAdmin || shiftRole === 'shipper' },
+      { id: 'staff_kpi', group: mgmt, label: 'Nhân sự & KPI', sub: 'Chỉ tiêu và kết quả từng người', icon: 'users', show: true },
+      { id: 'reports', group: mgmt, label: 'Báo cáo', sub: 'Số liệu theo ngày, ca, sản phẩm', icon: 'chart', show: isAdmin },
+      { id: 'leaderboard', group: mgmt, label: 'Bảng xếp hạng', sub: 'Xếp hạng doanh số', icon: 'trophy', show: true },
+      { id: 'settings', group: mgmt, label: 'Cài đặt', sub: 'Nhân sự, sản phẩm, lịch ca', icon: 'settings', show: isAdmin }
     ];
     return all.filter(function (it) { return it.show; });
   }
@@ -172,39 +175,38 @@ window.AppMain = (function () {
       '<div class="sidebar-backdrop" id="sb-backdrop"></div>' +
       '<aside class="sidebar" id="app-sidebar">' +
       '<div class="sidebar-brand">' +
-      '<div class="brand-mark brand-mark-sm brand-mark-logo"><img class="brand-mark-img" src="./assets/logo.svg?v=1" alt="BaBayBite" /></div>' +
-      '<div><div class="sidebar-brand-name" id="shell-brand-name"></div><div class="sidebar-brand-ver" id="shell-brand-ver"></div></div>' +
-      '<button type="button" class="btn btn-sm btn-secondary sidebar-menu-btn" id="close-menu" aria-label="Đóng menu">' + ic('menu') + '</button>' +
+      '<img class="sidebar-logo" src="./assets/logo.svg?v=1" alt="" />' +
+      '<div class="sidebar-brand-text"><div class="sidebar-brand-name" id="shell-brand-name"></div><div class="sidebar-brand-ver" id="shell-brand-ver"></div></div>' +
+      '<button type="button" class="icon-btn sidebar-menu-btn" id="close-menu" aria-label="Đóng menu">' + ic('x') + '</button>' +
       '</div>' +
 
       '<div class="sidebar-user">' +
-      '<div class="sidebar-user-top">' +
       '<div class="avatar" id="shell-user-avatar"></div>' +
-      '<div style="min-width:0"><div class="sidebar-user-name" id="shell-user-name"></div><div class="sidebar-user-role" id="shell-user-role"></div></div>' +
+      '<div class="sidebar-user-text"><div class="sidebar-user-name" id="shell-user-name"></div><div class="sidebar-user-role" id="shell-user-role"></div></div>' +
       '</div>' +
-      '<div class="sidebar-online" id="shell-sidebar-online"><span class="status-dot" id="shell-sync-dot"></span><span id="shell-sync-label"></span></div>' +
-      '</div>' +
+      '<div class="shift-band" id="shell-shift-band"></div>' +
 
       '<nav class="sidebar-nav" id="shell-nav"></nav>' +
 
       '<div class="sidebar-footer" id="shell-footer">' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="toggle-preview-member" style="display:none"></button>' +
-      '<button type="button" class="btn btn-sm btn-danger-outline" id="logout-btn">' + ic('logout') + ' Đăng xuất</button>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="toggle-preview-member" style="display:none"></button>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="open-chat-menu" data-chat-open="">' + window.AppChat.icon + ' Tin nhắn <span class="count-badge" data-chat-badge="total" hidden></span></button>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="logout-btn">' + ic('logout') + ' Đăng xuất</button>' +
       '</div>' +
       '</aside>' +
 
       '<div class="main-col">' +
       '<header class="topbar">' +
-      '<div class="topbar-left">' +
-      '<button type="button" class="btn btn-sm btn-secondary topbar-menu-btn" id="open-menu" aria-label="Mở menu">' + ic('menu') + '</button>' +
+      '<button type="button" class="icon-btn topbar-menu-btn" id="open-menu" aria-label="Mở menu">' + ic('menu') + '</button>' +
       '<div class="topbar-heading"><h1 class="topbar-title" id="topbar-title"></h1>' +
-      '<div class="topbar-sub">Trực đơn phân Shipper · Thanh toán VietQR</div></div>' +
-      '</div>' +
+      '<div class="topbar-sub" id="topbar-sub"></div></div>' +
       '<div class="topbar-right">' +
-      '<button type="button" class="badge topbar-sync-btn" id="manual-sync-btn"></button>' +
-      '<span class="badge mono topbar-clock" id="topbar-clock"></span>' +
-      '<button type="button" class="btn btn-sm btn-secondary topbar-action-btn" id="toggle-sound" aria-label="Âm thanh"></button>' +
-      '<button type="button" class="btn btn-sm btn-secondary topbar-action-btn" id="toggle-notify" aria-label="Thông báo"></button>' +
+      '<span class="pill mono topbar-clock" id="topbar-clock"></span>' +
+      '<button type="button" class="pill topbar-sync-btn" id="manual-sync-btn"></button>' +
+      '<button type="button" class="icon-btn chat-topbar-btn" id="open-chat" data-chat-open="" aria-label="Tin nhắn" title="Tin nhắn">' + window.AppChat.icon +
+      '<span class="count-badge" data-chat-badge="total" hidden></span></button>' +
+      '<button type="button" class="icon-btn" id="toggle-sound" aria-label="Âm thanh"></button>' +
+      '<button type="button" class="icon-btn" id="toggle-notify" aria-label="Thông báo"></button>' +
       '</div>' +
       '</header>' +
       '<main class="page-content" id="page-content"></main>' +
@@ -257,7 +259,7 @@ window.AppMain = (function () {
     if (syncBtn) {
       syncBtn.addEventListener('click', function () {
         window.AppStore.syncNow().then(function (info) {
-          toast(info.label + ' — ' + info.detail);
+          if (info) toast(info.label + ' — ' + info.detail);
         });
       });
     }
@@ -273,6 +275,11 @@ window.AppMain = (function () {
     }
 
     shellMounted = true;
+    lastViewHtml = null;
+  }
+
+  function navCountCls(it) {
+    return 'nav-count' + (it.countVariant === 'red' ? ' nav-count-red' : it.countVariant === 'green' ? ' nav-count-green' : '');
   }
 
   function updateNavInPlace(navItems, activeTab) {
@@ -297,8 +304,10 @@ window.AppMain = (function () {
         var it = navItems[j];
         var btn = existingBtns[j];
         btn.classList.toggle('active', it.id === activeTab);
+        if (it.id === activeTab) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
         var countEl = btn.querySelector('.nav-count');
-        var countCls = 'nav-count' + (it.countVariant === 'red' ? ' nav-count-red' : it.countVariant === 'green' ? ' nav-count-green' : '');
+        var countCls = navCountCls(it);
         if (it.count > 0) {
           if (!countEl) {
             countEl = document.createElement('span');
@@ -314,21 +323,99 @@ window.AppMain = (function () {
       return;
     }
 
+    var lastGroup = null;
     navEl.innerHTML = navItems
       .map(function (it) {
-        var countCls = it.countVariant === 'red' ? ' nav-count-red' : it.countVariant === 'green' ? ' nav-count-green' : '';
+        var head = '';
+        if (it.group !== lastGroup) {
+          lastGroup = it.group;
+          head = '<div class="nav-group">' + esc(it.group) + '</div>';
+        }
         return (
-          '<button type="button" class="nav-item ' + (it.id === activeTab ? 'active' : '') + '" data-nav="' + esc(it.id) + '">' +
+          head +
+          '<button type="button" class="nav-item' + (it.id === activeTab ? ' active" aria-current="page' : '') + '" data-nav="' + esc(it.id) + '">' +
           ic(it.icon) +
-          '<span>' + esc(it.label) + '</span>' +
-          (it.count > 0 ? '<span class="nav-count' + countCls + '">' + it.count + '</span>' : '') +
+          '<span class="nav-label">' + esc(it.label) + '</span>' +
+          (it.count > 0 ? '<span class="' + navCountCls(it) + '">' + it.count + '</span>' : '') +
           '</button>'
         );
       })
       .join('');
   }
 
+  var VIEWS = {
+    dashboard: ['Dashboard', 'render', 'bind'],
+    orders: ['Orders', 'render', 'bind'],
+    delivery: ['Delivery', 'render', 'bind'],
+    unpaid: ['Delivery', 'renderUnpaid', 'bindUnpaid'],
+    completed: ['Delivery', 'renderCompleted', 'bindCompleted'],
+    shipper: ['Shipper', 'render', 'bind'],
+    staff_kpi: ['StaffKpi', 'render', 'bind'],
+    reports: ['Reports', 'render', 'bind'],
+    leaderboard: ['Leaderboard', 'render', 'bind'],
+    settings: ['Settings', 'render', 'bind']
+  };
+
+  // Vẽ view vào container. Bỏ qua nếu HTML không đổi (vd. realtime vọng lại đúng thay đổi vừa ghi)
+  // để không mất trạng thái DOM và không giật trang.
+  function paintView(container, tab, focusSnap, scrollX, scrollY) {
+    var v = VIEWS[tab];
+    var mod = v ? window.AppViews[v[0]] : null;
+    var viewHtml = mod ? mod[v[1]]() : '';
+
+    var tabChanged = lastRenderedTab !== tab;
+    var firstPaint = lastRenderedTab === null;
+    lastRenderedTab = tab;
+    if (!tabChanged && viewHtml === lastViewHtml && container.firstChild) return;
+    lastViewHtml = viewHtml;
+
+    var activeModalCard = container.querySelector('.modal-card');
+    var modalScrollTop = activeModalCard ? activeModalCard.scrollTop : 0;
+    // Giữ chữ đang gõ trong modal (vd. Sửa đơn) khi dữ liệu realtime làm vẽ lại trang.
+    var modalVals = {};
+    container.querySelectorAll('.modal-backdrop input[id], .modal-backdrop select[id], .modal-backdrop textarea[id]').forEach(function (el) {
+      modalVals[el.id] = el.value;
+    });
+
+    container.innerHTML = viewHtml;
+    Object.keys(modalVals).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.closest('.modal-backdrop')) el.value = modalVals[id];
+    });
+    if (tabChanged && !firstPaint) {
+      container.classList.remove('page-enter');
+      void container.offsetWidth;
+      container.classList.add('page-enter');
+    }
+
+    if (mod) mod[v[2]](container);
+
+    if (tabChanged) {
+      window.scrollTo(0, 0);
+    } else {
+      window.scrollTo(scrollX, scrollY);
+      var nextModalCard = container.querySelector('.modal-card');
+      if (nextModalCard && modalScrollTop > 0) {
+        nextModalCard.scrollTop = modalScrollTop;
+      }
+      restoreFocus(focusSnap);
+    }
+  }
+
+  // Store phát emit theo từng dòng realtime → gom lại, vẽ tối đa 1 lần mỗi khung hình.
+  function scheduleRender() {
+    if (rafId) return;
+    rafId = window.requestAnimationFrame(function () {
+      rafId = 0;
+      render();
+    });
+  }
+
   function render() {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     if (!rootEl) return;
     ensureOverlays();
     var focusSnap = captureFocus();
@@ -339,6 +426,7 @@ window.AppMain = (function () {
     if (!user) {
       shellMounted = false;
       lastRenderedTab = null;
+      lastViewHtml = null;
       qrModal = null;
       renderQrModalOverlay();
       rootEl.innerHTML = window.AppViews.Login.render();
@@ -354,11 +442,13 @@ window.AppMain = (function () {
     var ic = window.AppIcons.icon;
     var isAdmin = window.AppStore.isAdminView();
     var shiftRole = window.AppStore.getUserShiftRole(user.id);
+    maybeWelcome(user);
 
     // Non-admin off-shift guard
     if (!isAdmin && shiftRole === 'off' && session.activeTab !== 'leaderboard' && session.activeTab !== 'staff_kpi') {
       shellMounted = false;
       lastRenderedTab = null;
+      lastViewHtml = null;
       rootEl.innerHTML =
         '<div class="offshift-wrap">' +
         '<div class="card offshift-card">' +
@@ -369,7 +459,7 @@ window.AppMain = (function () {
         '<button type="button" class="btn btn-primary" id="off-check">' + ic('refresh') + ' Kiểm tra lại</button>' +
         '<button type="button" class="btn btn-secondary" id="off-staff-kpi">' + ic('users') + ' Nhân sự & KPI</button>' +
         '<button type="button" class="btn btn-secondary" id="off-bxh">' + ic('trophy') + ' Bảng xếp hạng</button>' +
-        '<button type="button" class="btn btn-danger-outline" id="off-logout">' + ic('logout') + ' Đăng xuất</button>' +
+        '<button type="button" class="btn btn-secondary" id="off-logout">' + ic('logout') + ' Đăng xuất</button>' +
         '</div>' +
         '</div>' +
         '</div>';
@@ -387,6 +477,21 @@ window.AppMain = (function () {
       return;
     }
 
+    // Shipper (không phải admin) trong ca: màn riêng toàn màn hình, không sidebar/topbar.
+    // Vẫn cho mở Bảng xếp hạng / Nhân sự & KPI trong khung thường (nav có mục "Màn shipper" để quay lại).
+    if (!isAdmin && shiftRole === 'shipper' && session.activeTab !== 'leaderboard' && session.activeTab !== 'staff_kpi') {
+      var shipRoot = rootEl.querySelector('#shipper-root');
+      if (!shipRoot) {
+        shellMounted = false;
+        lastRenderedTab = null;
+        lastViewHtml = null;
+        rootEl.innerHTML = '<div class="shipper-app" id="shipper-root"></div>';
+        shipRoot = rootEl.querySelector('#shipper-root');
+      }
+      paintView(shipRoot, 'shipper', focusSnap, scrollX, scrollY);
+      return;
+    }
+
     if (!shellMounted || !rootEl.querySelector('#page-content')) {
       mountShell();
     }
@@ -397,29 +502,33 @@ window.AppMain = (function () {
       activeTab = navItems[0] ? navItems[0].id : 'leaderboard';
     }
 
-    var activeNavObj = navItems.find(function (n) { return n.id === activeTab; }) || { label: state.brandName };
-    var roleText = isAdmin ? 'Admin' : utils.roleLabel(shiftRole);
+    var activeNavObj = navItems.find(function (n) { return n.id === activeTab; }) || { label: state.brandName, sub: '' };
+    var roleKey = isAdmin ? 'admin' : shiftRole;
+    var shift = window.AppStore.getActiveShift();
     var syncInfo = window.AppStore.getSyncStatus();
-    var syncBadgeCls = syncInfo.status === 'synced' ? 'badge-green' : syncInfo.status === 'error' ? 'badge-red' : 'badge-amber';
-    var syncDotColor = syncInfo.status === 'synced' ? 'var(--green)' : syncInfo.status === 'error' ? 'var(--red)' : 'var(--amber)';
-    var syncShortLabel = syncInfo.mode === 'cloud' ? 'Cloud' : syncInfo.mode === 'lan' ? 'LAN' : 'Cục bộ';
+    var syncCls = syncInfo.status === 'synced' ? 'pill-live' : syncInfo.status === 'error' ? 'pill-error' : 'pill-wait';
+    var syncShortLabel = syncInfo.status === 'synced' ? 'Realtime' : syncInfo.status === 'error' ? 'Mất kết nối' : 'Đang đồng bộ';
 
     // Patch shell chrome in-place (zero flicker on sidebar & topbar)
     setMobileMenu(mobileMenuOpen);
-    rootEl.querySelector('#shell-brand-name').textContent = state.brandName;
-    rootEl.querySelector('#shell-brand-ver').textContent = 'v' + state.version;
-    rootEl.querySelector('#shell-user-avatar').textContent = utils.initials(user.name);
-    rootEl.querySelector('#shell-user-name').textContent = user.name;
-    rootEl.querySelector('#shell-user-role').textContent = roleText;
-    rootEl.querySelector('#shell-sidebar-online').title = syncInfo.detail;
-    rootEl.querySelector('#shell-sync-dot').style.color = syncDotColor;
-    rootEl.querySelector('#shell-sync-label').textContent = syncInfo.label;
+    setText('#shell-brand-name', state.brandName);
+    setText('#shell-brand-ver', 'v' + state.version);
+    var avatarEl = rootEl.querySelector('#shell-user-avatar');
+    avatarEl.className = 'avatar avatar-md role-' + roleKey;
+    setText('#shell-user-avatar', utils.initials(user.name));
+    setText('#shell-user-name', user.name);
+    setText('#shell-user-role', (isAdmin ? 'Admin' : utils.roleLabel(shiftRole)) + (shift ? ' · ' + shift.name : ''));
+    rootEl.querySelector('#shell-user-role').className = 'sidebar-user-role role-text-' + roleKey;
+    var bandHtml = shift ? ic('clock') + '<span>' + esc(shift.name + ' · ' + shift.start + '–' + shift.end) + '</span>' : '';
+    var bandEl = rootEl.querySelector('#shell-shift-band');
+    if (bandEl.innerHTML !== bandHtml) bandEl.innerHTML = bandHtml;
 
     var previewBtn = rootEl.querySelector('#toggle-preview-member');
     if (previewBtn) {
       if (user.isAdmin) {
         previewBtn.style.display = '';
-        previewBtn.innerHTML = ic('eye') + (session.previewAsMember ? ' Về chế độ Admin' : ' Xem như Thành viên');
+        var pv = ic('eye') + (session.previewAsMember ? ' Về chế độ Admin' : ' Xem như thành viên');
+        if (previewBtn.innerHTML !== pv) previewBtn.innerHTML = pv;
       } else {
         previewBtn.style.display = 'none';
       }
@@ -427,85 +536,113 @@ window.AppMain = (function () {
 
     updateNavInPlace(navItems, activeTab);
 
-    rootEl.querySelector('#topbar-title').textContent = activeNavObj.label;
+    setText('#topbar-title', activeNavObj.label);
+    setText('#topbar-sub', activeNavObj.sub || '');
 
     var syncBtn = rootEl.querySelector('#manual-sync-btn');
-    syncBtn.className = 'badge ' + syncBadgeCls + ' topbar-sync-btn';
+    syncBtn.className = 'pill ' + syncCls + ' topbar-sync-btn';
     syncBtn.title = syncInfo.detail + ' · Bấm để đồng bộ ngay';
-    syncBtn.innerHTML = '<span class="status-dot"></span>' + esc(syncShortLabel);
+    var syncHtml = '<span class="status-dot"></span><span class="topbar-sync-label">' + esc(syncShortLabel) + '</span>';
+    if (syncBtn.innerHTML !== syncHtml) syncBtn.innerHTML = syncHtml;
 
-    rootEl.querySelector('#topbar-clock').textContent = utils.nowTimeStr() + ' · ' + utils.formatDateVi(utils.todayIso());
+    setText('#topbar-clock', utils.nowTimeStr() + ' · ' + utils.formatDateVi(utils.todayIso()));
 
     var soundBtn = rootEl.querySelector('#toggle-sound');
-    soundBtn.innerHTML = ic(session.soundOn ? 'volume' : 'volumeMute') + '<span class="topbar-btn-label"> Âm thanh</span>';
+    var soundHtml = ic(session.soundOn ? 'volume' : 'volumeMute');
+    if (soundBtn.innerHTML !== soundHtml) soundBtn.innerHTML = soundHtml;
+    soundBtn.title = session.soundOn ? 'Âm báo đơn mới: bật' : 'Âm báo đơn mới: tắt';
+    soundBtn.classList.toggle('is-on', Boolean(session.soundOn));
 
     var notifyBtn = rootEl.querySelector('#toggle-notify');
-    notifyBtn.innerHTML = ic('bell') + '<span class="topbar-btn-label">' + window.AppPush.label() + '</span>';
-    notifyBtn.classList.toggle('btn-primary', window.AppPush.isOn());
-    notifyBtn.classList.toggle('btn-secondary', !window.AppPush.isOn());
+    var notifyHtml = ic('bell');
+    if (notifyBtn.innerHTML !== notifyHtml) notifyBtn.innerHTML = notifyHtml;
+    notifyBtn.title = window.AppPush.label().trim();
+    notifyBtn.setAttribute('aria-label', notifyBtn.title);
+    notifyBtn.classList.toggle('is-on', window.AppPush.isOn());
 
-    // Render active view inside #page-content
-    var viewHtml = '';
-    if (activeTab === 'dashboard') viewHtml = window.AppViews.Dashboard.render();
-    else if (activeTab === 'orders') viewHtml = window.AppViews.Orders.render();
-    else if (activeTab === 'delivery') viewHtml = window.AppViews.Delivery.render();
-    else if (activeTab === 'unpaid') viewHtml = window.AppViews.Delivery.renderUnpaid();
-    else if (activeTab === 'completed') viewHtml = window.AppViews.Delivery.renderCompleted();
-    else if (activeTab === 'staff_kpi') viewHtml = window.AppViews.StaffKpi.render();
-    else if (activeTab === 'reports') viewHtml = window.AppViews.Reports.render();
-    else if (activeTab === 'leaderboard') viewHtml = window.AppViews.Leaderboard.render();
-    else if (activeTab === 'settings') viewHtml = window.AppViews.Settings.render();
+    paintView(rootEl.querySelector('#page-content'), activeTab, focusSnap, scrollX, scrollY);
+  }
 
-    var tabChanged = lastRenderedTab !== null && lastRenderedTab !== activeTab;
-    lastRenderedTab = activeTab;
+  function setText(sel, txt) {
+    var el = rootEl.querySelector(sel);
+    if (el && el.textContent !== txt) el.textContent = txt;
+  }
 
-    var contentEl = rootEl.querySelector('#page-content');
-    var activeModalCard = contentEl.querySelector('.modal-card');
-    var modalScrollTop = activeModalCard ? activeModalCard.scrollTop : 0;
-    // Giữ chữ đang gõ trong modal (vd. Sửa đơn) khi dữ liệu realtime làm vẽ lại trang.
-    var modalVals = {};
-    contentEl.querySelectorAll('.modal-backdrop input[id], .modal-backdrop select[id], .modal-backdrop textarea[id]').forEach(function (el) {
-      modalVals[el.id] = el.value;
-    });
+  // Gỡ màn chờ khi đã biết nên vẽ gì: chưa đăng nhập (màn PIN) hoặc đã tải xong dữ liệu.
+  var splashGone = false;
+  function hideSplash() {
+    if (splashGone) return;
+    var st = window.AppStore;
+    if (st.isSignedIn() && !(st.isReady() && st.getCurrentUser())) return;
+    splashGone = true;
+    var el = document.getElementById('splash');
+    if (!el) return;
+    el.style.opacity = '0';
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 320);
+  }
 
-    contentEl.innerHTML = viewHtml;
-    Object.keys(modalVals).forEach(function (id) {
-      var el = document.getElementById(id);
-      if (el && el.closest('.modal-backdrop')) el.value = modalVals[id];
-    });
-    if (tabChanged) {
-      contentEl.classList.remove('page-enter');
-      void contentEl.offsetWidth;
-      contentEl.classList.add('page-enter');
+  var WELCOME_QUOTES = [
+    'Mỗi đơn giao đúng giờ là một nụ cười được gửi đi.',
+    'Ca nào cũng vui khi cả đội cùng chạy.',
+    'Chậm mà chắc, đúng đơn, đúng người, đúng giờ.',
+    'Một tin nhắn báo trước bằng mười lần xin lỗi sau.',
+    'Hôm nay bán đắt như tôm tươi nhé.',
+    'Đồ ăn ngon hơn khi được giao bằng sự nhiệt tình.',
+    'Gọi khách trước khi lên, đỡ chờ cả hai bên.',
+    'Kiểm lại món trước khi đi, về đỡ phải quay lại.',
+    'Đội mình nhỏ nhưng có võ.',
+    'Thu đủ tiền, ghi đủ đơn, cuối ca nhẹ đầu.',
+    'Cười một cái rồi vào ca thôi.',
+    'Đơn đầu tiên trong ca luôn mở hàng may mắn.',
+    'Cẩn thận trên đường, đơn có thể chờ, bạn thì không.',
+    'Làm hết sức, chơi hết mình, chia ca công bằng.'
+  ];
+  var ROLE_LABELS = { truong_ca: 'Trưởng ca', truc_don: 'Trực đơn', shipper: 'Shipper', off: 'Ngoài ca' };
+
+  // Lời chào một lần ngay sau khi đăng nhập (login.js đặt cờ bb_welcome).
+  function maybeWelcome(user) {
+    if (sessionStorage.getItem('bb_welcome') !== '1') return;
+    sessionStorage.removeItem('bb_welcome');
+    var st = window.AppStore;
+    var esc = window.AppUtils.esc;
+    var hour = new Date().getHours();
+    var hello = hour < 11 ? 'Chào buổi sáng' : hour < 14 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+    var role = st.isAdminView() ? 'Admin' : ROLE_LABELS[st.getUserShiftRole(user.id)] || '';
+    var shift = st.getActiveShift();
+    var quote = WELCOME_QUOTES[Math.floor(Math.random() * WELCOME_QUOTES.length)];
+    var el = document.createElement('div');
+    el.className = 'welcome-backdrop';
+    el.innerHTML =
+      '<div class="welcome-card" role="dialog" aria-label="Lời chào">' +
+      '<img src="./assets/logo.svg" alt="" class="welcome-logo" />' +
+      '<div class="welcome-hello">' + hello + ',</div>' +
+      '<div class="welcome-name">' + esc(user.name) + '</div>' +
+      '<div class="welcome-meta">' + esc([shift && shift.name, role].filter(Boolean).join(' · ')) + '</div>' +
+      '<p class="welcome-quote">“' + esc(quote) + '”</p>' +
+      '<button type="button" class="btn btn-primary btn-lg btn-block">Vào ca</button>' +
+      '</div>';
+    function close() {
+      el.classList.add('welcome-leave');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
     }
-
-    if (activeTab === 'dashboard') window.AppViews.Dashboard.bind(contentEl);
-    else if (activeTab === 'orders') window.AppViews.Orders.bind(contentEl);
-    else if (activeTab === 'delivery') window.AppViews.Delivery.bind(contentEl);
-    else if (activeTab === 'unpaid') window.AppViews.Delivery.bindUnpaid(contentEl);
-    else if (activeTab === 'completed') window.AppViews.Delivery.bindCompleted(contentEl);
-    else if (activeTab === 'staff_kpi') window.AppViews.StaffKpi.bind(contentEl);
-    else if (activeTab === 'reports') window.AppViews.Reports.bind(contentEl);
-    else if (activeTab === 'leaderboard') window.AppViews.Leaderboard.bind(contentEl);
-    else if (activeTab === 'settings') window.AppViews.Settings.bind(contentEl);
-
-    if (tabChanged) {
-      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-    } else {
-      window.scrollTo({ left: scrollX, top: scrollY, behavior: 'auto' });
-      var nextModalCard = contentEl.querySelector('.modal-card');
-      if (nextModalCard && modalScrollTop > 0) {
-        nextModalCard.scrollTop = modalScrollTop;
-      }
-      restoreFocus(focusSnap);
-    }
+    el.addEventListener('click', close);
+    document.body.appendChild(el);
+    setTimeout(close, 6000);
   }
 
   function init() {
     rootEl = document.getElementById('root');
+    window.AppStore.subscribe(hideSplash);
+    // Mạng chậm/lỗi: không giữ màn chờ quá 8 giây.
+    setTimeout(function () {
+      var el = document.getElementById('splash');
+      splashGone = true;
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }, 8000);
     ensureOverlays();
-    window.AppStore.subscribe(render);
+    window.AppStore.subscribe(scheduleRender);
     render();
+    hideSplash();
     // Trang chỉ vẽ lại khi dữ liệu đổi, nên tự cập nhật đồng hồ và vẽ lại khi sang ca mới.
     var lastShiftId = window.AppStore.getActiveShift().id;
     setInterval(function () {

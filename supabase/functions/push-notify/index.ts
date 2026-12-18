@@ -1,7 +1,8 @@
 // Gửi Web Push tới điện thoại nhân sự. Deploy với verify_jwt = false (xem README).
 //   GET  → trả khoá công khai VAPID cho trình duyệt (tự tạo khoá ở lần đầu, cất trong Vault).
 //   POST → do Postgres gọi (supabase/push.sql), kèm header x-hook-secret.
-//          Body { type: 'new' | 'assigned' | 'remind', num }. Hàm tự đọc lại đơn từ database.
+//          Body { type: 'new' | 'assigned' | 'remind', num } hoặc { type: 'chat', message_id } (supabase/chat.sql).
+//          Hàm tự đọc lại đơn / tin nhắn từ database.
 import * as webpush from 'jsr:@negrel/webpush@0.5.0';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -103,6 +104,38 @@ async function plan(type: string, num: number) {
   return { authIds, payload: { title, body: describe(o), tag: 'order-' + num + '-' + type, url: './' } };
 }
 
+// Tin nhắn chat: DM → người kia; đơn → shipper + người tạo + Trưởng ca đang trực; ca → người trong ca + Admin.
+async function chatPlan(messageId: number) {
+  const { data: m } = await sb.from('chat_messages').select('*').eq('id', messageId).maybeSingle();
+  if (!m) return null;
+  const { data: all } = await sb.from('staff').select('id,name,auth_id,is_admin').eq('active', true);
+  const staff = all || [];
+  const sender = staff.find((s) => s.id === m.sender_id)?.name || 'Thành viên';
+  const [kind, a, b] = String(m.channel).split(':');
+  let ids: string[] = [];
+  let title = '';
+  let body = sender + ': ' + m.body;
+  if (kind === 'dm') {
+    ids = [a, b];
+    title = sender;
+    body = m.body;
+  } else if (kind === 'order') {
+    const { data: o } = await sb.from('orders').select('shipper_id,created_by').eq('num', Number(a)).maybeSingle();
+    ids = [o?.shipper_id, o?.created_by, ...(await onShiftStaffIds(['truong_ca']))].filter(Boolean) as string[];
+    title = 'Tin nhắn · ĐH ' + a;
+  } else if (kind === 'shift') {
+    const { data: cfg } = await sb.from('config').select('key,value').in('key', ['shifts', 'schedule:' + a]);
+    const map = Object.fromEntries((cfg || []).map((r) => [r.key, r.value]));
+    const slot = map['schedule:' + a]?.[b] || {};
+    ids = ['truong_ca', 'truc_don', 'shipper'].flatMap((r) => slot[r] || []);
+    ids.push(...staff.filter((s) => s.is_admin).map((s) => s.id));
+    const sh = ((map.shifts as { id: string; name?: string }[]) || []).find((s) => s.id === b);
+    title = sh?.name || 'Ca ' + b.replace(/^ca/, '');
+  } else return null;
+  const authIds = staff.filter((s) => ids.includes(s.id) && s.id !== m.sender_id).map((s) => s.auth_id).filter(Boolean);
+  return { authIds, payload: { title, body: body.slice(0, 120), tag: 'chat-' + m.channel, url: './' } };
+}
+
 async function send(authIds: string[], payload: Record<string, string>) {
   if (!authIds.length) return { sent: 0, removed: 0, failed: 0 };
   const { data: subs } = await sb.from('push_subscriptions').select('endpoint,p256dh,auth').in('user_id', authIds);
@@ -141,8 +174,8 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     const { hook } = await secrets();
     if (!hook || req.headers.get('x-hook-secret') !== hook) return json({ error: 'forbidden' }, 403);
-    const { type, num } = await req.json();
-    const p = await plan(String(type), Number(num));
+    const { type, num, message_id } = await req.json();
+    const p = type === 'chat' ? await chatPlan(Number(message_id)) : await plan(String(type), Number(num));
     if (!p) return json({ skipped: true });
     return json({ recipients: p.authIds.length, ...(await send(p.authIds, p.payload)) });
   } catch (err) {
