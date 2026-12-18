@@ -1,0 +1,1029 @@
+/* Màn Shipper (js/views/shipper.js) — header tối, thẻ đơn lớn, dock chốt đơn dính đáy. */
+.sh-app {
+  --sh-ink-2: #1f2937;
+  --sh-gold: #fcd34d;
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text-primary);
+}
+
+.sh-app.is-preview {
+  min-height: 0;
+  width: 100%; /* margin:auto trong #page-content (flex cột) làm khung co theo nội dung header và tràn 6px ở 375px */
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  overflow: clip;
+}
+
+/* Header tối */
+.sh-top {
+  background: var(--ink);
+  color: #fff;
+  padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 16px;
+}
+
+.sh-bar {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sh-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sh-title small {
+  font-size: 13px;
+  font-weight: 400;
+  color: #9ca3af;
+}
+
+/* Màn ~375px không đủ chỗ cho "· Ca N" cạnh pill Online + 3 nút: ẩn thay vì đè lên pill. */
+@media (max-width: 400px) {
+  .sh-title small { display: none; }
+}
+
+.sh-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(74, 222, 128, 0.14);
+  color: #86efac;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sh-online-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.sh-online.is-off {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
+}
+
+.sh-online.is-off .sh-online-dot {
+  background: #fbbf24;
+}
+
+.sh-ib {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), transform 120ms var(--ease);
+}
+
+.sh-ib:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.sh-ib:active {
+  transform: scale(0.95);
+}
+
+.sh-ib:not(.is-on) {
+  color: #9ca3af;
+}
+
+.sh-ib .icon,
+.sh-ib svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Thẻ thu nhập trên nền tối */
+.sh-earn {
+  margin-top: 8px;
+  padding: 14px;
+  border-radius: var(--radius-xl);
+  background: var(--sh-ink-2);
+}
+
+.sh-earn-l {
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.sh-earn-v {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--sh-gold);
+  margin-top: 2px;
+}
+
+.sh-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sh-tiles > div {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sh-tiles b {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.sh-tiles span {
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+/* Tabs */
+.sh-tabs {
+  display: flex;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.sh-tab {
+  flex: 1;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-secondary);
+  position: relative;
+  cursor: pointer;
+  transition: color 150ms var(--ease);
+}
+
+.sh-tab.is-on {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.sh-tab.is-on::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+}
+
+.sh-tab-c {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.sh-body {
+  flex: 1;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Banner đơn mới (trong luồng, không che thẻ) */
+.sh-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  animation: shIn 220ms var(--ease) both;
+}
+
+.sh-notice-i {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sh-notice b {
+  display: block;
+  font-size: 14px;
+}
+
+.sh-notice span {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Thẻ đơn chính */
+.sh-focus {
+  overflow: hidden;
+  padding: 0;
+}
+
+.sh-fhead {
+  --t: var(--blue);
+  --t-ink: var(--blue-ink);
+  --t-soft: var(--blue-soft);
+  --t-border: var(--blue-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--t-soft);
+  border-bottom: 1px solid var(--t-border);
+}
+
+.sh-fhead.tone-amber {
+  --t: var(--amber);
+  --t-ink: var(--amber-ink);
+  --t-soft: var(--amber-soft);
+  --t-border: var(--amber-border);
+}
+
+.sh-fhead.tone-accent {
+  --t: var(--accent);
+  --t-ink: var(--accent-ink);
+  --t-soft: var(--accent-soft);
+  --t-border: var(--accent-border);
+}
+
+.sh-fhead.tone-violet {
+  --t: var(--violet);
+  --t-ink: var(--violet);
+  --t-soft: var(--violet-soft);
+  --t-border: var(--border);
+}
+
+.sh-fi {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--t);
+}
+
+.sh-fh-t {
+  min-width: 0;
+}
+
+.sh-fh-t b {
+  display: block;
+  font-size: 15px;
+  color: var(--t-ink);
+}
+
+.sh-fh-t span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sh-fhead .ticket {
+  margin-left: auto;
+  background: var(--surface);
+}
+
+.sh-fbody {
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.sh-cus {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sh-cus-t {
+  min-width: 0;
+  flex: 1;
+}
+
+.sh-cn {
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sh-cp {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.sh-call {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  transition: background-color 150ms var(--ease), transform 120ms var(--ease);
+}
+
+.sh-call:hover {
+  background: var(--green-ink);
+}
+
+.sh-call:active {
+  transform: scale(0.95);
+}
+
+.sh-call .icon,
+.sh-call svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sh-due {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--blue-soft);
+  color: var(--blue-ink);
+}
+
+.sh-due.is-soon {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.sh-due.is-late {
+  background: var(--red-soft);
+  color: var(--red-ink);
+}
+
+.sh-due-l {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.sh-due-l .icon,
+.sh-due-l svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sh-due-v {
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* Lộ trình: điểm lấy → điểm giao */
+.sh-route {
+  display: grid;
+  gap: 14px;
+  position: relative;
+}
+
+.sh-route::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 14px;
+  bottom: 18px;
+  border-left: 2px dotted var(--border-strong);
+}
+
+.sh-stop {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  position: relative;
+}
+
+.sh-dot {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-soft);
+}
+
+.sh-stop.is-drop .sh-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.sh-sl {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sh-stop b {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.sh-maps {
+  height: 44px;
+  text-decoration: none;
+}
+
+/* Món */
+.sh-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.sh-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.sh-thumb {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+.sh-item-n {
+  min-width: 0;
+}
+
+.sh-item-n small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sh-item-q {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+.sh-combos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sh-money {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sh-money > div {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.sh-money span {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sh-money b {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.sh-money .is-fee {
+  background: var(--accent-soft);
+}
+
+.sh-money .is-fee b {
+  color: var(--accent-ink);
+}
+
+.sh-qr {
+  height: 44px;
+  color: var(--blue-ink);
+}
+
+.sh-paid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--green-soft);
+  border: 1px solid var(--green-border);
+  color: var(--green-ink);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.sh-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.sh-note b {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Đơn tiếp theo */
+.sh-next {
+  padding: 0;
+  overflow: hidden;
+}
+
+.sh-nh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 14px 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sh-nh span {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.sh-nrow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease);
+}
+
+.sh-nrow:hover {
+  background: var(--surface-subtle);
+}
+
+.sh-nm {
+  flex: 1;
+  min-width: 0;
+}
+
+.sh-n1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sh-n2 {
+  display: block;
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-ne {
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sh-ne span {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+/* Trống */
+.sh-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.sh-empty b {
+  font-size: 16px;
+}
+
+.sh-empty span {
+  font-size: 14px;
+  color: var(--text-muted);
+  max-width: 300px;
+}
+
+.sh-empty-i {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--green-ink);
+}
+
+.sh-empty-i .icon,
+.sh-empty-i svg {
+  width: 26px;
+  height: 26px;
+}
+
+/* Dock chốt đơn */
+.sh-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.sh-done {
+  border-radius: 12px;
+}
+
+.sh-row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sh-row2.is-single {
+  grid-template-columns: 1fr;
+}
+
+.sh-row2 .btn {
+  height: 44px;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.sh-ret {
+  color: var(--red-ink);
+}
+
+.sh-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 6px 0 14px;
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  animation: shIn 180ms var(--ease) both;
+}
+
+.sh-undo button {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--sh-gold);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Lịch sử: timeline dọc */
+.sh-hist {
+  padding: 14px 14px 8px;
+}
+
+.sh-tl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sh-tl-i {
+  --c: var(--green);
+  --c-soft: var(--green-soft);
+  display: flex;
+  gap: 12px;
+  position: relative;
+  padding-bottom: 16px;
+}
+
+.sh-tl-i:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 34px;
+  bottom: 2px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.sh-tl-i.is-next {
+  --c: var(--blue);
+  --c-soft: var(--blue-soft);
+}
+
+.sh-tl-i.is-unpaid {
+  --c: var(--amber);
+  --c-soft: var(--amber-soft);
+}
+
+.sh-tl-i.is-ret {
+  --c: var(--red);
+  --c-soft: var(--red-soft);
+}
+
+.sh-tl-dot {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-soft);
+  color: var(--c);
+}
+
+.sh-tl-dot .icon,
+.sh-tl-dot svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sh-tl-c {
+  flex: 1;
+  min-width: 0;
+}
+
+.sh-tl-t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sh-tl-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--c-soft);
+  color: var(--c);
+  font-weight: 600;
+}
+
+.sh-tl-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sh-tl-s {
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-tl-e {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: 6px;
+}
+
+.sh-tl-fee {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--green-ink);
+}
+
+.sh-tl-fee.is-muted {
+  color: var(--text-muted);
+}
+
+.sh-foot {
+  margin: 0;
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Thu nhập */
+.sh-earn-card {
+  padding: 18px;
+  text-align: center;
+}
+
+.sh-ec-l {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.sh-ec-v {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+.sh-ec-s {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.sh-earn-list {
+  padding: 4px 14px;
+}
+
+.sh-er {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  font-size: 14px;
+}
+
+.sh-er + .sh-er {
+  border-top: 1px solid var(--border);
+}
+
+.sh-er-n {
+  flex: 1;
+  min-width: 0;
+}
+
+.sh-er-n small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sh-er b {
+  color: var(--green-ink);
+}
+
+/* Sheet menu / hoàn hàng */
+.sh-sheet {
+  max-width: 440px;
+}
+
+.sh-menu {
+  display: grid;
+}
+
+.sh-mi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 4px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease);
+}
+
+.sh-mi:first-child {
+  border-top: 0;
+}
+
+.sh-mi:hover {
+  background: var(--surface-subtle);
+}
+
+.sh-mi .icon {
+  color: var(--text-secondary);
+}
+
+.sh-mi.is-red,
+.sh-mi.is-red .icon {
+  color: var(--red-ink);
+}
+
+.sh-sheet-p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.sh-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.sh-reasons .chip {
+  min-height: 44px;
+}
+
+@keyframes shIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-notice,
+  .sh-undo {
+    animation: none;
+  }
+}
+
+/* Nút nhắn về đơn, cạnh nút gọi */
+.sh-msg { border: 0; background: var(--surface-2, #f1f2f4); color: var(--text-primary); cursor: pointer; }
+.sh-msg:hover { background: var(--border, #e5e7eb); }

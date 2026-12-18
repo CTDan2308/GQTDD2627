@@ -20,6 +20,9 @@
       limit: function (n) { q.limit = n; return b; },
       range: function (a, z) { q.range = [a, z]; return b; },
       eq: function (col, v) { q.filters.push([col, v]); return b; },
+      lt: function (col, v) { q.filters.push([col, v, 'lt']); return b; },
+      gt: function (col, v) { q.filters.push([col, v, 'gt']); return b; },
+      in: function (col, v) { q.filters.push([col, v, 'in']); return b; },
       single: function () { q.single = true; return b; },
       insert: function (row) { q.op = 'insert'; q.row = row; return b; },
       update: function (row) { q.op = 'update'; q.row = row; return b; },
@@ -66,7 +69,9 @@
           var ch = {
             on: function (_type, filter, cb) { handlers.push({ table: filter.table, cb: cb }); return ch; },
             subscribe: function (cb) {
-              es = new EventSource('/api/events');
+              // Kèm token để máy chủ giả lọc tin chat theo quyền như RLS của Realtime.
+              var sess = JSON.parse(sessionStorage.getItem(SESSION) || 'null');
+              es = new EventSource('/api/events' + (sess ? '?token=' + encodeURIComponent(sess.token) : ''));
               es.onopen = function () { cb('SUBSCRIBED'); };
               es.onerror = function () { cb('CHANNEL_ERROR'); };
               es.onmessage = function (e) {

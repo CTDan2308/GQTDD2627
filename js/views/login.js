@@ -18,7 +18,10 @@ window.AppViews.Login = (function () {
     window.AppStore.login(username, pin)
       .then(function (user) {
         errorMsg = user ? '' : 'Sai tên đăng nhập hoặc PIN, hoặc tài khoản đã ngừng hoạt động';
-        if (user) localStorage.setItem(LAST_USER_KEY, username.trim());
+        if (user) {
+          localStorage.setItem(LAST_USER_KEY, username.trim());
+          sessionStorage.setItem('bb_welcome', '1');
+        }
       })
       .catch(function (err) {
         errorMsg = 'Không kết nối được máy chủ: ' + (err.message || err);

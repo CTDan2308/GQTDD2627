@@ -5,6 +5,142 @@ window.AppViews.Settings = (function () {
   var scheduleDate = window.AppUtils.todayIso();
   var scheduleDrafts = {};
   var lastSavedScheduleInfo = {};
+  var scheduleEditing = false;
+  // picker: { mode: 'add', shId, role, q, sel: [uid], hl, items } | { mode: 'copy', hl, items } | null
+  var picker = null;
+  var pickerJustOpened = false;
+  var shiftEditorOpen = false;
+  var shiftTimeEdits = {};
+  var scrollMemo = {};
+  var forceCenterStrip = false;
+
+  var ROLES = [
+    { key: 'truong_ca', label: 'Trưởng ca', lower: 'trưởng ca' },
+    { key: 'truc_don', label: 'Trực đơn', lower: 'trực đơn' },
+    { key: 'shipper', label: 'Shipper', lower: 'shipper' }
+  ];
+  var WD_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  var WD_LONG = ['chủ nhật', 'thứ 2', 'thứ 3', 'thứ 4', 'thứ 5', 'thứ 6', 'thứ 7'];
+  var SETTINGS_TABS = [
+    ['staff', 'Nhân sự & tài khoản'],
+    ['products', 'Sản phẩm & tồn kho'],
+    ['categories', 'Danh mục'],
+    ['schedule', 'Lịch ca & phân công'],
+    ['general', 'VietQR & kết nối']
+  ];
+  function svgIcon(path) {
+    return '<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg></span>';
+  }
+  var ICON_COPY = svgIcon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>');
+  var ICON_ALERT = svgIcon('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>');
+
+  function weekdayOf(iso) {
+    var p = iso.split('-').map(Number);
+    return new Date(p[0], p[1] - 1, p[2]).getDay();
+  }
+
+  function ddmm(iso) {
+    return iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  }
+
+  function joinVi(list) {
+    if (list.length < 2) return list.join('');
+    return list.slice(0, -1).join(', ') + ' và ' + list[list.length - 1];
+  }
+
+  function slotOf(dayMap, shId) {
+    return (dayMap && dayMap[shId]) || {};
+  }
+
+  function dayCoverage(state, dayMap) {
+    var filled = 0;
+    (state.shifts || []).forEach(function (sh) {
+      var slot = slotOf(dayMap, sh.id);
+      ROLES.forEach(function (r) {
+        if (Array.isArray(slot[r.key]) && slot[r.key].length) filled++;
+      });
+    });
+    return { filled: filled, needed: (state.shifts || []).length * ROLES.length };
+  }
+
+  function dayDiffCount(state, dateIso) {
+    if (!isDayDraftDirty(state, dateIso)) return 0;
+    var a = normalizeDayMap(state, state.schedule && state.schedule[dateIso]);
+    var b = normalizeDayMap(state, scheduleDrafts[dateIso]);
+    var n = 0;
+    Object.keys(b).forEach(function (shId) {
+      ROLES.forEach(function (r) {
+        var x = a[shId][r.key];
+        var y = b[shId][r.key];
+        x.forEach(function (u) { if (y.indexOf(u) === -1) n++; });
+        y.forEach(function (u) { if (x.indexOf(u) === -1) n++; });
+      });
+    });
+    return Math.max(n, 1); // dirty but same members (order changed) still counts as one change
+  }
+
+  // Nhãn ngắn trên chip: 2 chữ cuối của tên; trùng thì dùng tên đầy đủ, vẫn trùng thì thêm @username.
+  function staffLabels(staff) {
+    var lastTwo = function (name) { return String(name || '').trim().split(/\s+/).slice(-2).join(' '); };
+    var countBy = function (fn) {
+      var c = {};
+      staff.forEach(function (s) { var k = fn(s); c[k] = (c[k] || 0) + 1; });
+      return c;
+    };
+    var c1 = countBy(function (s) { return lastTwo(s.name); });
+    var c2 = countBy(function (s) { return s.name; });
+    var out = {};
+    staff.forEach(function (s) {
+      var k = lastTwo(s.name);
+      if (c1[k] > 1) k = c2[s.name] > 1 ? s.name + ' @' + s.username : s.name;
+      out[s.id] = k;
+    });
+    return out;
+  }
+
+  // Các ca khác trong ngày mà người này đã có: [{ sh, role }]
+  function assignmentsOf(state, dayMap, uid) {
+    var out = [];
+    (state.shifts || []).forEach(function (sh) {
+      var slot = slotOf(dayMap, sh.id);
+      ROLES.forEach(function (r) {
+        if ((slot[r.key] || []).indexOf(uid) !== -1) out.push({ sh: sh, role: r });
+      });
+    });
+    return out;
+  }
+
+  function runningShiftId(state) {
+    if (scheduleDate !== window.AppUtils.todayIso()) return null;
+    var now = window.AppUtils.nowTimeStr();
+    var sh = (state.shifts || []).find(function (s) { return now >= s.start && now <= s.end; });
+    return sh ? sh.id : null;
+  }
+
+  function copyCandidates(state) {
+    var seen = {};
+    Object.keys(state.schedule || {}).concat(Object.keys(scheduleDrafts)).forEach(function (d) {
+      if (d !== scheduleDate && /^\d{4}-\d{2}-\d{2}$/.test(d) && hasAnyAssignment(getEffectiveDayMap(state, d))) seen[d] = true;
+    });
+    return Object.keys(seen).sort().reverse().slice(0, 30);
+  }
+
+  function bindScrollRow(el, key, forceCenter) {
+    if (!el) return;
+    var target = el.querySelector('.is-sel, .is-on');
+    if ((forceCenter || scrollMemo[key] == null) && target) {
+      el.scrollLeft = target.offsetLeft - (el.clientWidth - target.offsetWidth) / 2;
+    } else {
+      el.scrollLeft = scrollMemo[key] || 0;
+    }
+    var upd = function () {
+      scrollMemo[key] = el.scrollLeft;
+      el.classList.toggle('fade-l', el.scrollLeft > 2);
+      el.classList.toggle('fade-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    };
+    el.addEventListener('scroll', upd, { passive: true });
+    upd();
+  }
 
   function cloneDayMap(dayMap) {
     if (!dayMap || typeof dayMap !== 'object') return {};
@@ -184,99 +320,311 @@ window.AppViews.Settings = (function () {
   }
 
   function renderScheduleTab(state) {
-    var esc = window.AppUtils.esc;
+    var U = window.AppUtils;
+    var esc = U.esc;
     var ic = window.AppIcons.icon;
     var dayMap = getEffectiveDayMap(state, scheduleDate);
-    var activeStaff = state.staff.filter(function (s) { return s.active; });
-    var isCurrentDirty = isDayDraftDirty(state, scheduleDate);
     var pendingDates = getPendingDraftDates(state);
-    var hasPending = pendingDates.length > 0;
-    var dateVi = window.AppUtils.formatDateVi(scheduleDate);
+    var editing = scheduleEditing || pendingDates.length > 0;
+    var changeCount = pendingDates.reduce(function (sum, d) { return sum + dayDiffCount(state, d); }, 0);
+    var cov = dayCoverage(state, dayMap);
+    var labels = staffLabels(state.staff);
+    var staffById = {};
+    state.staff.forEach(function (s) { staffById[s.id] = s; });
+    var nowShId = runningShiftId(state);
+    var today = U.todayIso();
     var savedInfo = lastSavedScheduleInfo[scheduleDate];
 
-    var renderRoleCell = function (shiftId, roleKey) {
-      var assigned = (dayMap[shiftId] && dayMap[shiftId][roleKey]) || [];
-      var badges = assigned
-        .map(function (uid) {
-          var st = state.staff.find(function (s) { return s.id === uid; });
-          if (!st) return '';
-          return (
-            '<span class="badge badge-accent">' +
-            esc(window.AppUtils.shortName(st.name)) +
-            '<button type="button" data-unassign="' + esc(shiftId + '|' + roleKey + '|' + uid) + '" style="margin-left:2px;color:inherit">×</button>' +
-            '</span>'
-          );
-        })
-        .join('');
+    // ── Header ──
+    var statusText = editing
+      ? (changeCount ? 'Chưa lưu ' + changeCount + ' thay đổi' + (pendingDates.length > 1 ? ' (' + pendingDates.length + ' ngày)' : '') : 'Đang sửa, chưa có thay đổi')
+      : (savedInfo ? 'Đã lưu lúc ' + savedInfo.time : '');
+    var editActions =
+      '<span class="sch-status' + (changeCount ? ' is-dirty' : '') + '">' + esc(statusText) + '</span>' +
+      '<button type="button" class="btn btn-secondary" data-sch-discard>Huỷ</button>' +
+      '<button type="button" class="btn btn-primary" data-sch-save>' + ic('check') + ' Lưu lịch</button>';
+    var head =
+      '<div class="sch-head">' +
+      '<div class="sch-title">' +
+      '<h3>Phân công ' + esc(WD_LONG[weekdayOf(scheduleDate)]) + ', ' + esc(ddmm(scheduleDate)) + '</h3>' +
+      '<span class="sch-sub' + (cov.filled < cov.needed && cov.filled > 0 ? ' is-part' : '') + '">' + cov.filled + '/' + cov.needed + ' vị trí đã có người</span>' +
+      '</div>' +
+      '<div class="sch-actions">' +
+      '<button type="button" class="btn btn-secondary" id="sch-copy-btn" aria-haspopup="dialog">' + ICON_COPY + ' Chép từ ngày…</button>' +
+      (editing
+        ? '<div class="sch-edit-actions">' + editActions + '</div>'
+        : (statusText ? '<span class="sch-status">' + esc(statusText) + '</span>' : '') +
+          '<button type="button" class="btn btn-dark" id="sch-edit-btn">' + ic('edit') + ' Sửa bảng</button>') +
+      '</div>' +
+      '</div>';
 
-      var addOpts = activeStaff
-        .filter(function (s) { return assigned.indexOf(s.id) === -1; })
-        .map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; })
-        .join('');
-
-      return (
-        '<td>' +
-        '<div style="display:flex;flex-direction:column;gap:6px">' +
-        '<div class="row-gap">' + (badges || '<span class="muted" style="font-size:12px">Trống</span>') + '</div>' +
-        '<select class="select select-sm" data-assign-role="' + esc(shiftId + '|' + roleKey) + '">' +
-        '<option value="">+ Phân công</option>' + addOpts +
-        '</select>' +
-        '</div>' +
-        '</td>'
-      );
-    };
-
-    var rows = state.shifts
-      .map(function (sh) {
+    // ── Dải 14 ngày ──
+    var days = [];
+    for (var i = -2; i <= 11; i++) days.push(U.addDaysIso(today, i));
+    if (days.indexOf(scheduleDate) === -1) days.push(scheduleDate);
+    var strip = days
+      .map(function (d) {
+        var c = dayCoverage(state, getEffectiveDayMap(state, d));
+        var tone = c.filled === 0 ? '' : c.filled >= c.needed ? ' is-ok' : ' is-part';
+        var covTxt = c.filled === 0 ? 'trống' : '● ' + c.filled + '/' + c.needed;
+        var dirty = isDayDraftDirty(state, d);
+        var label = WD_LONG[weekdayOf(d)] + ' ' + ddmm(d) + (d === today ? ', hôm nay' : '') + ', ' +
+          (c.filled === 0 ? 'chưa phân công' : c.filled + ' trên ' + c.needed + ' vị trí') + (dirty ? ', chưa lưu' : '');
         return (
-          '<tr>' +
-          '<td><strong>' + esc(sh.name) + '</strong><div class="mono muted" style="font-size:12px">' + esc(sh.start) + ' - ' + esc(sh.end) + '</div></td>' +
-          renderRoleCell(sh.id, 'truong_ca') +
-          renderRoleCell(sh.id, 'truc_don') +
-          renderRoleCell(sh.id, 'shipper') +
-          '</tr>'
+          '<button type="button" class="sch-day' + tone + (d === today ? ' is-today' : '') + (d === scheduleDate ? ' is-sel' : '') + '" data-day="' + esc(d) + '" aria-pressed="' + (d === scheduleDate) + '" aria-label="' + esc(label) + '">' +
+          (dirty ? '<span class="sch-day-dot" aria-hidden="true"></span>' : '') +
+          '<span class="sch-day-wd">' + WD_SHORT[weekdayOf(d)] + '</span>' +
+          '<span class="sch-day-num">' + Number(d.slice(8, 10)) + '</span>' +
+          '<span class="sch-day-cov">' + covTxt + '</span>' +
+          '</button>'
         );
       })
       .join('');
+    strip +=
+      '<label class="sch-day sch-day-more" title="Chọn ngày khác">' +
+      '<span class="sch-day-wd">Ngày</span><span class="sch-day-num">…</span><span class="sch-day-cov">khác</span>' +
+      '<input type="date" id="sch-date" value="' + esc(scheduleDate) + '" aria-label="Chọn ngày khác" />' +
+      '</label>';
 
-    var otherPendingCount = pendingDates.filter(function (d) { return d !== scheduleDate; }).length;
-    var saveStatusBadge = hasPending
-      ? '<span class="badge badge-amber"><span class="status-dot"></span>Có thay đổi chưa lưu' +
-        (otherPendingCount > 0 ? ' (+' + otherPendingCount + ' ngày khác)' : '') +
-        '</span>'
-      : '<span class="badge badge-green"><span class="status-dot"></span>' +
-        (savedInfo ? 'Đã lưu lúc ' + esc(savedInfo.time) : 'Đã lưu lịch ca') +
-        '</span>';
+    // ── Bảng ──
+    var renderCell = function (sh, r, isNow) {
+      var assigned = slotOf(dayMap, sh.id)[r.key] || [];
+      var chips = assigned
+        .map(function (uid) {
+          var st = staffById[uid];
+          var title = st ? st.name + (st.active ? '' : ' (đã khoá)') : 'Tài khoản đã xoá';
+          var inner =
+            '<span class="avatar avatar-sm role-' + r.key + '">' + esc(st ? U.initials(st.name) : '?') + '</span>' +
+            '<span class="sch-chip-name">' + esc(st ? labels[uid] : 'Không rõ') + '</span>';
+          var cls = 'sch-chip' + (st && st.active ? '' : ' is-off');
+          if (!editing) return '<span class="' + cls + '" title="' + esc(title) + '">' + inner + '</span>';
+          return (
+            '<button type="button" class="' + cls + ' is-removable" data-unassign="' + esc(sh.id + '|' + r.key + '|' + uid) + '" title="Bỏ ' + esc(title) + '" aria-label="Bỏ ' + esc(title) + ' khỏi ' + esc(r.lower) + ' ' + esc(sh.name) + '">' +
+            inner + ic('x', 'sch-chip-x') +
+            '</button>'
+          );
+        })
+        .join('');
+      var missing = !assigned.length;
+      var add = '';
+      if (editing) {
+        add =
+          '<button type="button" class="sch-add' + (missing ? ' is-warn' : '') + (picker && picker.mode === 'add' && picker.shId === sh.id && picker.role === r.key ? ' is-focus' : '') + '" data-add="' + esc(sh.id + '|' + r.key) + '" aria-haspopup="dialog">' +
+          ic('plus') + (missing ? 'Thiếu ' + esc(r.lower) : 'Thêm') +
+          '</button>';
+      } else if (missing) {
+        add = '<span class="sch-miss">Thiếu ' + esc(r.lower) + '</span>';
+      }
+      return (
+        '<div class="sch-cell' + (missing ? ' is-missing' : '') + (isNow ? ' is-now' : '') + '">' +
+        '<span class="sch-cell-role"><span class="sch-dot dot-' + r.key + '"></span>' + esc(r.label) + '</span>' +
+        '<div class="sch-cell-body">' + chips + add + '</div>' +
+        '</div>'
+      );
+    };
 
-    var saveHintText = hasPending
-      ? (isCurrentDirty
-          ? 'Sau khi xếp ca xong cho ngày ' + dateVi + ', hãy bấm "Lưu lịch ca" để áp dụng và đồng bộ.'
-          : 'Bạn đang có thay đổi lịch ca chưa lưu ở ' + otherPendingCount + ' ngày khác. Bấm "Lưu lịch ca" để áp dụng tất cả.')
-      : 'Lịch phân công ngày ' + dateVi + ' đã được lưu. Mọi thay đổi mới sẽ chỉ áp dụng sau khi bấm "Lưu lịch ca".';
+    var grid =
+      '<div class="sch-grid' + (editing ? ' is-editing' : '') + '" style="--sch-cols:' + Math.max(1, state.shifts.length) + '">' +
+      '<div class="sch-corner">Vai \\ Ca</div>' +
+      ROLES.map(function (r) {
+        return '<div class="sch-rolehead"><span class="sch-dot dot-' + r.key + '"></span>' + esc(r.label) + '</div>';
+      }).join('') +
+      state.shifts
+        .map(function (sh) {
+          var isNow = sh.id === nowShId;
+          return (
+            '<section class="sch-shift' + (isNow ? ' is-now' : '') + '" aria-label="' + esc(sh.name) + '">' +
+            '<header class="sch-shead"><b>' + esc(sh.name) + (isNow ? ' · đang diễn ra' : '') + '</b><span class="num">' + esc(sh.start) + '–' + esc(sh.end) + '</span></header>' +
+            ROLES.map(function (r) { return renderCell(sh, r, isNow); }).join('') +
+            '</section>'
+          );
+        })
+        .join('') +
+      '</div>';
+
+    if (!editing && cov.filled === 0) {
+      grid =
+        '<div class="sch-empty">' +
+        '<strong>Chưa phân công ' + esc(WD_LONG[weekdayOf(scheduleDate)]) + ', ' + esc(ddmm(scheduleDate)) + '</strong>' +
+        '<span>Chép lịch từ một ngày đã xếp rồi chỉnh lại, hoặc xếp từ đầu.</span>' +
+        '<div class="sch-empty-actions">' +
+        '<button type="button" class="btn btn-primary" data-open-copy>' + ICON_COPY + ' Chép từ ngày…</button>' +
+        '<button type="button" class="btn btn-secondary" data-start-edit>' + ic('edit') + ' Xếp từ đầu</button>' +
+        '</div>' +
+        '</div>';
+    }
+
+    // ── Cảnh báo ──
+    var warns = [];
+    if (cov.filled > 0 || editing) {
+      state.shifts.forEach(function (sh) {
+        var slot = slotOf(dayMap, sh.id);
+        var miss = ROLES.filter(function (r) { return !(slot[r.key] || []).length; }).map(function (r) { return r.lower; });
+        if (miss.length === ROLES.length) warns.push(sh.name + ' chưa có ai');
+        else if (miss.length) warns.push(sh.name + ' thiếu ' + joinVi(miss));
+        var roleOf = {};
+        ROLES.forEach(function (r) {
+          (slot[r.key] || []).forEach(function (uid) { (roleOf[uid] = roleOf[uid] || []).push(r.lower); });
+        });
+        Object.keys(roleOf).forEach(function (uid) {
+          if (roleOf[uid].length > 1) {
+            warns.push((staffById[uid] ? labels[uid] : 'Một tài khoản') + ' giữ ' + roleOf[uid].length + ' vai ở ' + sh.name + ' (' + roleOf[uid].join(', ') + ')');
+          }
+        });
+      });
+    }
+    var warnHtml = warns.length
+      ? '<ul class="sch-warns">' + warns.map(function (w) { return '<li>' + ICON_ALERT + esc(w) + '</li>'; }).join('') + '</ul>'
+      : '';
+
+    // ── Giờ ca ──
+    var shiftLine =
+      '<div class="sch-shiftline">' + ic('clock') +
+      '<span>' + state.shifts.length + ' ca mỗi ngày: <span class="num">' + state.shifts.map(function (sh) { return esc(sh.start); }).join(' · ') + '</span></span>' +
+      '<button type="button" class="sch-link" id="sch-shift-toggle" aria-expanded="' + shiftEditorOpen + '">' + (shiftEditorOpen ? 'Đóng' : 'Sửa giờ ca') + '</button>' +
+      '</div>';
+    if (shiftEditorOpen) {
+      var tv = function (sh, k) {
+        var key = sh.id + '|' + k;
+        return Object.prototype.hasOwnProperty.call(shiftTimeEdits, key) ? shiftTimeEdits[key] : sh[k];
+      };
+      shiftLine +=
+        '<div class="sch-shift-editor">' +
+        state.shifts
+          .map(function (sh) {
+            return (
+              '<div class="sch-shift-row">' +
+              '<strong>' + esc(sh.name) + '</strong>' +
+              '<label class="field"><span class="field-label">Bắt đầu</span><input type="time" class="input" id="sch-st-' + esc(sh.id) + '-start" data-shift-time="' + esc(sh.id) + '|start" value="' + esc(tv(sh, 'start')) + '" /></label>' +
+              '<label class="field"><span class="field-label">Kết thúc</span><input type="time" class="input" id="sch-st-' + esc(sh.id) + '-end" data-shift-time="' + esc(sh.id) + '|end" value="' + esc(tv(sh, 'end')) + '" /></label>' +
+              '</div>'
+            );
+          })
+          .join('') +
+        '<div class="sch-shift-actions">' +
+        '<button type="button" class="btn btn-secondary" id="sch-shift-cancel">Huỷ</button>' +
+        '<button type="button" class="btn btn-primary" id="sch-shift-save">' + ic('check') + ' Lưu giờ ca</button>' +
+        '</div>' +
+        '</div>';
+    }
 
     return (
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">' +
-      '<div class="row-between">' +
-      '<div><strong>Lịch ca & Phân công (3 vai trò: Trưởng ca · Trực đơn · Shipper)</strong>' +
-      '<div class="muted" style="font-size:12px">Đã bỏ hoàn toàn vai trò Pha chế khỏi lịch phân công</div></div>' +
-      '<div class="row-gap">' +
-      '<input type="date" id="sch-date" class="input input-sm" style="width:150px" value="' + esc(scheduleDate) + '" />' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="sch-copy-prev">Sao chép từ hôm trước</button>' +
+      '<div class="card sch-card">' +
+      head +
+      '<div class="sch-days" id="sch-days">' + strip + '</div>' +
+      grid +
+      warnHtml +
+      shiftLine +
+      (editing ? '<div class="sch-editbar">' + editActions + '</div>' : '') +
       '</div>' +
-      '</div>' +
-      '<div class="table-wrap"><table>' +
-      '<thead><tr><th>Ca trực</th><th>Trưởng ca</th><th>Trực đơn</th><th>Shipper</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody>' +
-      '</table></div>' +
-      '<div class="schedule-save-bar' + (hasPending ? ' is-dirty' : '') + '">' +
-      '<div class="schedule-save-meta">' +
-      saveStatusBadge +
-      '<span class="muted schedule-save-hint">' + esc(saveHintText) + '</span>' +
-      '</div>' +
-      '<div class="row-gap schedule-save-actions">' +
-      (hasPending ? '<button type="button" class="btn btn-secondary" id="sch-discard-btn">Huỷ thay đổi</button>' : '') +
-      '<button type="button" class="btn btn-primary" id="sch-save-btn">' + ic('check') + ' Lưu lịch ca</button>' +
-      '</div>' +
+      renderPicker(state, dayMap)
+    );
+  }
+
+  // ── Ô chọn người / chọn ngày để chép (popover trên máy tính, khay trượt trên điện thoại) ──
+  function pickerListHtml(state, dayMap) {
+    var U = window.AppUtils;
+    var esc = U.esc;
+    var ic = window.AppIcons.icon;
+    if (picker.mode === 'copy') {
+      var cands = copyCandidates(state);
+      picker.items = cands;
+      if (!cands.length) return '<div class="sch-opt-empty">Chưa có ngày nào đã xếp lịch.</div>';
+      var wd = weekdayOf(scheduleDate);
+      return cands
+        .map(function (d, idx) {
+          var c = dayCoverage(state, getEffectiveDayMap(state, d));
+          var tag = weekdayOf(d) === wd ? 'Cùng ' + WD_LONG[wd] : d === U.addDaysIso(scheduleDate, -1) ? 'Hôm trước' : '';
+          return (
+            '<button type="button" class="sch-opt' + (idx === picker.hl ? ' is-hl' : '') + '" data-copy="' + esc(d) + '" role="option" aria-selected="false">' +
+            '<span class="sch-opt-date"><b>' + Number(d.slice(8, 10)) + '</b>' + WD_SHORT[weekdayOf(d)] + '</span>' +
+            '<span class="sch-opt-text"><span class="sch-opt-name">' + esc(U.formatDateVi(d)) + '</span><span class="sch-opt-ctx">' + c.filled + '/' + c.needed + ' vị trí đã có người' + (isDayDraftDirty(state, d) ? ' · bản chưa lưu' : '') + '</span></span>' +
+            (tag ? '<span class="sch-opt-tag">' + esc(tag) + '</span>' : '') +
+            '</button>'
+          );
+        })
+        .join('');
+    }
+
+    var q = U.normalizeVi(picker.q || '');
+    var labelsShift = {};
+    state.shifts.forEach(function (sh) { labelsShift[sh.id] = sh.name; });
+    var rows = state.staff
+      .filter(function (s) { return s.active; })
+      .filter(function (s) { return !q || U.normalizeVi(s.name + ' ' + s.username).indexOf(q) !== -1; })
+      .map(function (s) {
+        var asg = assignmentsOf(state, dayMap, s.id);
+        var here = asg.filter(function (a) { return a.sh.id === picker.shId; })[0];
+        var others = asg.filter(function (a) { return a.sh.id !== picker.shId; });
+        return { s: s, here: here, others: others, rank: here ? 2 : others.length ? 1 : 0 };
+      })
+      .sort(function (a, b) { return a.rank - b.rank || a.s.name.localeCompare(b.s.name, 'vi'); });
+    picker.items = rows.filter(function (r) { return !r.here; }).map(function (r) { return r.s.id; });
+    if (picker.hl >= picker.items.length) picker.hl = Math.max(0, picker.items.length - 1);
+    if (!rows.length) return '<div class="sch-opt-empty">Không tìm thấy ai khớp “' + esc(picker.q) + '”.</div>';
+    return rows
+      .map(function (r) {
+        var s = r.s;
+        var sel = picker.sel.indexOf(s.id) !== -1;
+        var hl = !r.here && picker.items[picker.hl] === s.id;
+        var tint = r.here ? 'role-' + r.here.role.key : r.others.length ? 'role-' + r.others[0].role.key : 'role-off';
+        var ctx = r.here
+          ? '<span class="sch-opt-ctx is-warn">Đang là ' + esc(r.here.role.lower) + ' ở ' + esc(r.here.sh.name) + '</span>'
+          : '<span class="sch-opt-ctx">' + (r.others.length
+              ? 'Đã có ' + esc(r.others.map(function (a) { return a.sh.name + ' · ' + a.role.label; }).join(', '))
+              : 'Chưa có ca ngày này') + '</span>';
+        var tag = r.here ? '' : '<span class="sch-opt-tag">' + (r.others.length ? 'Rảnh ca này' : 'Rảnh') + '</span>';
+        return (
+          // Chạm vào tên = thêm ngay; ô tick tròn bên phải = chọn nhiều.
+          '<div class="sch-opt' + (sel ? ' is-sel' : '') + (hl ? ' is-hl' : '') + (r.here ? ' is-dis' : '') + '" data-opt="' + esc(s.id) + '" role="option" aria-selected="' + sel + '"' + (r.here ? ' aria-disabled="true"' : '') + '>' +
+          '<button type="button" class="sch-opt-main" data-opt-add tabindex="-1"' + (r.here ? ' disabled' : '') + '>' +
+          '<span class="avatar ' + tint + '">' + esc(U.initials(s.name)) + '</span>' +
+          '<span class="sch-opt-text"><span class="sch-opt-name">' + esc(s.name) + ' <span class="sch-opt-user">@' + esc(s.username) + '</span></span>' + ctx + '</span>' +
+          tag +
+          '</button>' +
+          (r.here ? '' : '<button type="button" class="sch-opt-tick" data-opt-tick tabindex="-1" aria-pressed="' + sel + '" aria-label="Chọn nhiều: ' + esc(s.name) + '"><span class="sch-opt-check">' + ic('check') + '</span></button>') +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  function pickerOkLabel() {
+    var n = picker && picker.sel ? picker.sel.length : 0;
+    return n ? 'Thêm ' + n + ' người' : 'Thêm';
+  }
+
+  function renderPicker(state, dayMap) {
+    if (!picker) return '';
+    var esc = window.AppUtils.esc;
+    var ic = window.AppIcons.icon;
+    var title;
+    var body;
+    if (picker.mode === 'copy') {
+      title = 'Chép lịch vào ' + WD_LONG[weekdayOf(scheduleDate)] + ', ' + ddmm(scheduleDate);
+      body =
+        '<p class="sch-pop-note">Thay toàn bộ phân công ngày này bằng ngày bạn chọn. Chưa lưu cho tới khi bấm Lưu lịch.</p>' +
+        '<div class="sch-opts" id="sch-pick-list" role="listbox">' + pickerListHtml(state, dayMap) + '</div>';
+    } else {
+      var sh = state.shifts.find(function (x) { return x.id === picker.shId; });
+      var role = ROLES.find(function (r) { return r.key === picker.role; });
+      title = 'Thêm ' + (role ? role.lower : '') + ' · ' + (sh ? sh.name : '');
+      body =
+        '<div class="sch-search">' + ic('search') +
+        '<input id="sch-pick-q" class="input" type="search" autocomplete="off" placeholder="Gõ tên hoặc tên đăng nhập" value="' + esc(picker.q || '') + '" aria-controls="sch-pick-list" />' +
+        '</div>' +
+        '<div class="sch-opts" id="sch-pick-list" role="listbox" aria-multiselectable="true">' + pickerListHtml(state, dayMap) + '</div>' +
+        '<div class="sch-pop-foot">' +
+        '<span class="sch-pop-hint">Enter: thêm ngay · Space hoặc Ctrl+bấm: chọn nhiều</span>' +
+        '<button type="button" class="btn btn-primary" id="sch-pick-ok"' + (picker.sel.length ? '' : ' hidden') + '>' + esc(pickerOkLabel()) + '</button>' +
+        '</div>';
+    }
+    return (
+      '<div class="modal-backdrop sch-pop-backdrop" id="sch-pop-backdrop">' +
+      '<div class="modal-card sch-pop" role="dialog" aria-modal="true" aria-label="' + esc(title) + '" tabindex="-1">' +
+      '<div class="sch-pop-head"><strong>' + esc(title) + '</strong>' +
+      '<button type="button" class="icon-btn" id="sch-pop-close" aria-label="Đóng">' + ic('x') + '</button></div>' +
+      body +
       '</div>' +
       '</div>'
     );
@@ -324,6 +672,339 @@ window.AppViews.Settings = (function () {
     );
   }
 
+  // ── Picker helpers (cập nhật DOM tại chỗ, không vẽ lại cả trang khi gõ) ──
+  function closePicker() {
+    picker = null;
+    window.AppMain.render();
+  }
+
+  function openPicker(next) {
+    picker = next;
+    pickerJustOpened = true;
+    window.AppMain.render();
+  }
+
+  function refreshPickerList() {
+    var list = document.getElementById('sch-pick-list');
+    if (!list || !picker) return;
+    var state = window.AppStore.getState();
+    list.innerHTML = pickerListHtml(state, getEffectiveDayMap(state, scheduleDate));
+    updatePickerOk();
+  }
+
+  function updatePickerOk() {
+    var ok = document.getElementById('sch-pick-ok');
+    if (!ok || !picker) return;
+    ok.textContent = pickerOkLabel();
+    ok.hidden = !picker.sel.length;
+  }
+
+  function paintHighlight() {
+    var list = document.getElementById('sch-pick-list');
+    if (!list || !picker) return;
+    var id = picker.items[picker.hl];
+    list.querySelectorAll('.sch-opt').forEach(function (el) {
+      var on = (el.getAttribute('data-opt') || el.getAttribute('data-copy')) === id;
+      el.classList.toggle('is-hl', on);
+      if (on) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function toggleOpt(uid) {
+    var i = picker.sel.indexOf(uid);
+    if (i === -1) picker.sel.push(uid);
+    else picker.sel.splice(i, 1);
+    picker.hl = Math.max(0, picker.items.indexOf(uid));
+    var el = document.querySelector('#sch-pick-list [data-opt="' + uid + '"]');
+    if (el) {
+      el.classList.toggle('is-sel', i === -1);
+      el.setAttribute('aria-selected', String(i === -1));
+      var tick = el.querySelector('[data-opt-tick]');
+      if (tick) tick.setAttribute('aria-pressed', String(i === -1));
+    }
+    paintHighlight();
+    updatePickerOk();
+  }
+
+  function confirmPicker() {
+    if (!picker || picker.mode !== 'add' || !picker.sel.length) return;
+    var state = window.AppStore.getState();
+    var draftDay = ensureDraftDay(state, scheduleDate);
+    var slot = draftDay[picker.shId] || (draftDay[picker.shId] = { truong_ca: [], truc_don: [], shipper: [] });
+    var role = picker.role;
+    picker.sel.forEach(function (uid) {
+      // Một người chỉ giữ một vai trong cùng ca.
+      var inShift = ROLES.some(function (r) { return (slot[r.key] || []).indexOf(uid) !== -1; });
+      if (!inShift) (slot[role] = slot[role] || []).push(uid);
+    });
+    if (!isDayDraftDirty(state, scheduleDate)) delete scheduleDrafts[scheduleDate];
+    picker = null;
+    window.AppMain.render();
+  }
+
+  // Thêm ngay người này (cùng những người đã tick) rồi đóng.
+  function addNow(uid) {
+    if (picker.sel.indexOf(uid) === -1) picker.sel.push(uid);
+    confirmPicker();
+  }
+
+  function copyFromDay(srcIso) {
+    var state = window.AppStore.getState();
+    var srcMap = getEffectiveDayMap(state, srcIso);
+    if (!hasAnyAssignment(srcMap)) {
+      window.AppMain.toast('Ngày ' + window.AppUtils.formatDateVi(srcIso) + ' chưa có lịch để chép');
+      return;
+    }
+    scheduleDrafts[scheduleDate] = normalizeDayMap(state, cloneDayMap(srcMap));
+    if (!isDayDraftDirty(state, scheduleDate)) delete scheduleDrafts[scheduleDate];
+    scheduleEditing = true;
+    picker = null;
+    window.AppMain.render();
+    window.AppMain.toast('Đã chép lịch ngày ' + window.AppUtils.formatDateVi(srcIso) + '. Bấm "Lưu lịch" để áp dụng');
+  }
+
+  function onPickerKey(e) {
+    if (!picker) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closePicker();
+      return;
+    }
+    var items = picker.items || [];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!items.length) return;
+      picker.hl = (picker.hl + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      picker.navigated = true;
+      paintHighlight();
+      return;
+    }
+    var id = items[picker.hl];
+    // Space chỉ tick khi chưa gõ gì hoặc đã dùng phím mũi tên, để vẫn gõ được tên có dấu cách.
+    if (e.key === ' ' && picker.mode === 'add' && id && (!picker.q || picker.navigated)) {
+      e.preventDefault();
+      toggleOpt(id);
+      return;
+    }
+    if (e.key !== 'Enter' || e.target.tagName === 'BUTTON') return;
+    e.preventDefault();
+    if (picker.mode === 'copy') {
+      if (id) copyFromDay(id);
+    } else if (id) {
+      addNow(id);
+    } else if (picker.sel.length) {
+      confirmPicker();
+    }
+  }
+
+  var DESKTOP_POP = '(min-width: 821px)';
+  function placePicker() {
+    var card = document.querySelector('.sch-pop');
+    if (!card || !picker) return;
+    if (!window.matchMedia(DESKTOP_POP).matches) {
+      card.style.left = '';
+      card.style.top = '';
+      return;
+    }
+    var anchor = picker.mode === 'copy'
+      ? document.getElementById('sch-copy-btn')
+      : document.querySelector('[data-add="' + picker.shId + '|' + picker.role + '"]');
+    if (!anchor) return;
+    var r = anchor.getBoundingClientRect();
+    var w = card.offsetWidth;
+    var h = card.offsetHeight;
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8 && r.top - h - 6 >= 8) top = r.top - h - 6;
+    card.style.left = left + 'px';
+    card.style.top = Math.max(8, Math.min(top, window.innerHeight - h - 8)) + 'px';
+  }
+  window.addEventListener('resize', placePicker);
+  window.addEventListener('scroll', placePicker, { passive: true, capture: true });
+
+  function bindSchedule(root, state, actor) {
+    bindScrollRow(root.querySelector('#sch-days'), 'days', forceCenterStrip);
+    forceCenterStrip = false;
+
+    root.querySelectorAll('[data-day]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        scheduleDate = btn.getAttribute('data-day');
+        picker = null;
+        window.AppMain.render();
+      });
+    });
+    var schDate = root.querySelector('#sch-date');
+    if (schDate) {
+      schDate.addEventListener('click', function () {
+        if (typeof schDate.showPicker === 'function') {
+          try { schDate.showPicker(); } catch (e) { /* trình duyệt cũ: để input tự mở */ }
+        }
+      });
+      schDate.addEventListener('change', function (e) {
+        if (!e.target.value) return;
+        scheduleDate = e.target.value;
+        forceCenterStrip = true;
+        picker = null;
+        window.AppMain.render();
+      });
+    }
+
+    var editBtn = root.querySelector('#sch-edit-btn');
+    var startEdit = function () {
+      scheduleEditing = true;
+      window.AppMain.render();
+    };
+    if (editBtn) editBtn.addEventListener('click', startEdit);
+    root.querySelectorAll('[data-start-edit]').forEach(function (b) { b.addEventListener('click', startEdit); });
+
+    var openCopy = function () { openPicker({ mode: 'copy', hl: 0, items: [] }); };
+    var copyBtn = root.querySelector('#sch-copy-btn');
+    if (copyBtn) copyBtn.addEventListener('click', openCopy);
+    root.querySelectorAll('[data-open-copy]').forEach(function (b) { b.addEventListener('click', openCopy); });
+
+    root.querySelectorAll('[data-add]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var parts = btn.getAttribute('data-add').split('|');
+        openPicker({ mode: 'add', shId: parts[0], role: parts[1], q: '', sel: [], hl: 0, items: [] });
+      });
+    });
+
+    root.querySelectorAll('[data-unassign]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var parts = btn.getAttribute('data-unassign').split('|');
+        var draftDay = ensureDraftDay(state, scheduleDate);
+        var slot = draftDay[parts[0]];
+        if (slot && slot[parts[1]]) {
+          slot[parts[1]] = slot[parts[1]].filter(function (x) { return x !== parts[2]; });
+          if (!isDayDraftDirty(state, scheduleDate)) delete scheduleDrafts[scheduleDate];
+          window.AppMain.render();
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-sch-discard]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var had = getPendingDraftDates(state).length > 0;
+        scheduleDrafts = {};
+        scheduleEditing = false;
+        picker = null;
+        window.AppMain.render();
+        if (had) window.AppMain.toast('Đã huỷ các thay đổi lịch ca chưa lưu');
+      });
+    });
+
+    root.querySelectorAll('[data-sch-save]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var pendingDates = getPendingDraftDates(state);
+        picker = null;
+        if (!pendingDates.length) {
+          scheduleDrafts = {};
+          scheduleEditing = false;
+          window.AppMain.render();
+          window.AppMain.toast('Không có thay đổi nào cần lưu');
+          return;
+        }
+        if (!state.schedule || typeof state.schedule !== 'object') state.schedule = {};
+        var savedTime = window.AppUtils.nowTimeStr();
+        // Giữ nguyên cách lưu cũ: ghi cả ngày từ bản nháp.
+        pendingDates.forEach(function (d) {
+          state.schedule[d] = normalizeDayMap(state, scheduleDrafts[d]);
+          lastSavedScheduleInfo[d] = { time: savedTime };
+        });
+        scheduleDrafts = {};
+        scheduleEditing = false;
+        var labelDates = pendingDates.map(function (d) { return window.AppUtils.formatDateVi(d); }).join(', ');
+        window.AppStore.commit(actor, 'Lưu lịch ca & phân công ngày ' + labelDates).then(function (ok) {
+          if (ok) window.AppMain.toast('Đã lưu lịch ca ngày ' + labelDates);
+        });
+        window.AppMain.render();
+      });
+    });
+
+    // Giờ ca
+    var shToggle = root.querySelector('#sch-shift-toggle');
+    if (shToggle) {
+      shToggle.addEventListener('click', function () {
+        shiftEditorOpen = !shiftEditorOpen;
+        shiftTimeEdits = {};
+        window.AppMain.render();
+      });
+    }
+    root.querySelectorAll('[data-shift-time]').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        shiftTimeEdits[inp.getAttribute('data-shift-time')] = inp.value;
+      });
+    });
+    var shCancel = root.querySelector('#sch-shift-cancel');
+    if (shCancel) {
+      shCancel.addEventListener('click', function () {
+        shiftEditorOpen = false;
+        shiftTimeEdits = {};
+        window.AppMain.render();
+      });
+    }
+    var shSave = root.querySelector('#sch-shift-save');
+    if (shSave) {
+      shSave.addEventListener('click', function () {
+        var next = [];
+        var bad = null;
+        state.shifts.forEach(function (sh) {
+          var start = (root.querySelector('[data-shift-time="' + sh.id + '|start"]') || {}).value || sh.start;
+          var end = (root.querySelector('[data-shift-time="' + sh.id + '|end"]') || {}).value || sh.end;
+          if (!bad && (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end) || start >= end)) bad = sh.name;
+          next.push(Object.assign({}, sh, { start: start, end: end }));
+        });
+        if (bad) {
+          window.AppMain.toast('Giờ của ' + bad + ' chưa hợp lệ: giờ bắt đầu phải trước giờ kết thúc');
+          return;
+        }
+        state.shifts = next;
+        shiftEditorOpen = false;
+        shiftTimeEdits = {};
+        window.AppStore.commit(actor, 'Cập nhật giờ ca').then(function (ok) {
+          if (ok) window.AppMain.toast('Đã lưu giờ ca');
+        });
+        window.AppMain.render();
+      });
+    }
+
+    // Picker
+    var back = root.querySelector('#sch-pop-backdrop');
+    if (!back || !picker) return;
+    var card = back.querySelector('.sch-pop');
+    back.addEventListener('click', function (e) {
+      if (e.target === back) closePicker();
+    });
+    back.querySelector('#sch-pop-close').addEventListener('click', closePicker);
+    card.addEventListener('keydown', onPickerKey);
+    back.querySelector('#sch-pick-list').addEventListener('click', function (e) {
+      var opt = e.target.closest('[data-opt]');
+      if (opt && !opt.classList.contains('is-dis')) {
+        var uid = opt.getAttribute('data-opt');
+        if (e.target.closest('[data-opt-tick]') || e.ctrlKey || e.metaKey || e.shiftKey) toggleOpt(uid);
+        else if (e.target.closest('[data-opt-add]')) addNow(uid);
+      }
+      var cp = e.target.closest('[data-copy]');
+      if (cp) copyFromDay(cp.getAttribute('data-copy'));
+    });
+    var q = back.querySelector('#sch-pick-q');
+    if (q) {
+      q.addEventListener('input', function () {
+        picker.q = q.value;
+        picker.hl = 0;
+        picker.navigated = false;
+        refreshPickerList();
+      });
+    }
+    var ok = back.querySelector('#sch-pick-ok');
+    if (ok) ok.addEventListener('click', confirmPicker);
+    placePicker();
+    if (pickerJustOpened) {
+      pickerJustOpened = false;
+      try { (q || card).focus({ preventScroll: true }); } catch (e) { (q || card).focus(); }
+    }
+  }
+
   function render() {
     var state = window.AppStore.getState();
     var bodyHtml = '';
@@ -334,14 +1015,13 @@ window.AppViews.Settings = (function () {
     else bodyHtml = renderGeneralTab(state);
 
     return (
-      '<div class="subtabs">' +
-      '<button type="button" class="chip ' + (subTab === 'staff' ? 'active' : '') + '" data-stab="staff">Nhân sự & Tài khoản</button>' +
-      '<button type="button" class="chip ' + (subTab === 'products' ? 'active' : '') + '" data-stab="products">Sản phẩm & Tồn kho</button>' +
-      '<button type="button" class="chip ' + (subTab === 'categories' ? 'active' : '') + '" data-stab="categories">Danh mục</button>' +
-      '<button type="button" class="chip ' + (subTab === 'schedule' ? 'active' : '') + '" data-stab="schedule">Lịch ca & Phân công</button>' +
-      '<button type="button" class="chip ' + (subTab === 'general' ? 'active' : '') + '" data-stab="general">VietQR & Kết nối</button>' +
+      '<div class="set-tabs" id="set-tabs" role="tablist" aria-label="Mục cài đặt">' +
+      SETTINGS_TABS.map(function (t) {
+        var on = subTab === t[0];
+        return '<button type="button" role="tab" class="set-tab' + (on ? ' is-on' : '') + '" aria-selected="' + on + '" data-stab="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') +
       '</div>' +
-      bodyHtml
+      '<div class="set-body set-' + subTab + '">' + bodyHtml + '</div>'
     );
   }
 
@@ -350,9 +1030,12 @@ window.AppViews.Settings = (function () {
     var user = window.AppStore.getCurrentUser();
     var actor = user ? user.name : 'Admin';
 
+    bindScrollRow(root.querySelector('#set-tabs'), 'tabs', false);
     root.querySelectorAll('[data-stab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         subTab = btn.getAttribute('data-stab');
+        picker = null;
+        scrollMemo.tabs = null; // căn mục vừa chọn vào giữa thanh
         window.AppMain.render();
       });
     });
@@ -544,94 +1227,7 @@ window.AppViews.Settings = (function () {
     });
 
     // Schedule
-    var schDate = root.querySelector('#sch-date');
-    if (schDate) {
-      schDate.addEventListener('change', function (e) {
-        scheduleDate = e.target.value || window.AppUtils.todayIso();
-        window.AppMain.render();
-      });
-    }
-    var schCopy = root.querySelector('#sch-copy-prev');
-    if (schCopy) {
-      schCopy.addEventListener('click', function () {
-        var prev = window.AppUtils.addDaysIso(scheduleDate, -1);
-        var prevMap = getEffectiveDayMap(state, prev);
-        if (hasAnyAssignment(prevMap)) {
-          scheduleDrafts[scheduleDate] = normalizeDayMap(state, cloneDayMap(prevMap));
-          window.AppMain.render();
-          window.AppMain.toast('Đã sao chép lịch ca hôm trước — bấm "Lưu lịch ca" để áp dụng');
-        } else {
-          window.AppMain.toast('Không có lịch ca ngày hôm trước để sao chép');
-        }
-      });
-    }
-    root.querySelectorAll('[data-assign-role]').forEach(function (sel) {
-      sel.addEventListener('change', function (e) {
-        var uid = e.target.value;
-        if (!uid) return;
-        var parts = sel.getAttribute('data-assign-role').split('|');
-        var shId = parts[0];
-        var roleKey = parts[1];
-        var draftDay = ensureDraftDay(state, scheduleDate);
-        if (!draftDay[shId]) draftDay[shId] = { truong_ca: [], truc_don: [], shipper: [] };
-        if (!draftDay[shId][roleKey]) draftDay[shId][roleKey] = [];
-        if (draftDay[shId][roleKey].indexOf(uid) === -1) {
-          draftDay[shId][roleKey].push(uid);
-          if (!isDayDraftDirty(state, scheduleDate)) {
-            delete scheduleDrafts[scheduleDate];
-          }
-          window.AppMain.render();
-        }
-      });
-    });
-    root.querySelectorAll('[data-unassign]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var parts = btn.getAttribute('data-unassign').split('|');
-        var shId = parts[0];
-        var roleKey = parts[1];
-        var uid = parts[2];
-        var draftDay = ensureDraftDay(state, scheduleDate);
-        var slot = draftDay[shId];
-        if (slot && slot[roleKey]) {
-          slot[roleKey] = slot[roleKey].filter(function (x) { return x !== uid; });
-          if (!isDayDraftDirty(state, scheduleDate)) {
-            delete scheduleDrafts[scheduleDate];
-          }
-          window.AppMain.render();
-        }
-      });
-    });
-    var schDiscard = root.querySelector('#sch-discard-btn');
-    if (schDiscard) {
-      schDiscard.addEventListener('click', function () {
-        scheduleDrafts = {};
-        window.AppMain.render();
-        window.AppMain.toast('Đã huỷ các thay đổi lịch ca chưa lưu');
-      });
-    }
-    var schSave = root.querySelector('#sch-save-btn');
-    if (schSave) {
-      schSave.addEventListener('click', function () {
-        if (!state.schedule || typeof state.schedule !== 'object') {
-          state.schedule = {};
-        }
-        var pendingDates = getPendingDraftDates(state);
-        var targetDates = pendingDates.length ? pendingDates.slice() : [scheduleDate];
-        var savedTime = window.AppUtils.nowTimeStr();
-        targetDates.forEach(function (d) {
-          if (Object.prototype.hasOwnProperty.call(scheduleDrafts, d)) {
-            state.schedule[d] = normalizeDayMap(state, scheduleDrafts[d]);
-          } else {
-            state.schedule[d] = normalizeDayMap(state, state.schedule[d]);
-          }
-          lastSavedScheduleInfo[d] = { time: savedTime };
-        });
-        scheduleDrafts = {};
-        var labelDates = targetDates.map(function (d) { return window.AppUtils.formatDateVi(d); }).join(', ');
-        window.AppStore.commit(actor, 'Lưu lịch ca & phân công ngày ' + labelDates);
-        window.AppMain.toast('Đã lưu lịch ca ngày ' + labelDates);
-      });
-    }
+    bindSchedule(root, state, actor);
 
     // General
     var saveGeneralConfig = function () {

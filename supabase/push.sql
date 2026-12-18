@@ -126,6 +126,7 @@ drop trigger if exists orders_push on public.orders;
 create trigger orders_push
   after insert or update of shipper_id on public.orders
   for each row execute function public.orders_push_trg();
+revoke all on function public.orders_push_trg() from public, anon, authenticated;
 
 -- Đổi giờ hẹn thì được nhắc lại theo giờ mới.
 create or replace function public.orders_remind_reset_trg()

@@ -11,13 +11,15 @@ import { seed } from './seed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = Number(process.argv[2] || 4611);
-const PK = { orders: 'num', products: 'id', staff: 'id', config: 'key', logs: 'id' };
+const PK = { orders: 'num', products: 'id', staff: 'id', config: 'key', logs: 'id', chat_messages: 'id', chat_reads: ['staff_id', 'channel'] };
+const keyOf = (t, r) => [].concat(PK[t]).map((k) => r[k]).join('|');
 
 const db = seed();
 let nextNum = 1;
 let nextLog = 1;
+let nextChat = 1;
 const tokens = new Map(); // token → authId
-const listeners = new Set();
+const listeners = new Set(); // { res, token }
 const journal = []; // mọi lệnh ghi, để đối chiếu sau khi test
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -25,7 +27,43 @@ const now = () => new Date().toISOString();
 
 function broadcast(table, eventType, row, old) {
   const msg = `data: ${JSON.stringify({ table, eventType, new: row || {}, old: old || {} })}\n\n`;
-  listeners.forEach((res) => res.write(msg));
+  listeners.forEach((l) => {
+    // Giống RLS của Realtime: tin chat chỉ tới người được đọc kênh đó.
+    if (row && CHAT_RLS[table] && !CHAT_RLS[table](staffOf(l.token), row)) return;
+    l.res.write(msg);
+  });
+}
+
+// Giống chat_can_access / policy trong supabase/chat.sql.
+function chatCanAccess(me, channel) {
+  if (!me) return false;
+  const [kind, a, b, extra] = String(channel).split(':');
+  if (kind === 'order') return /^order:[0-9]+$/.test(channel);
+  if (kind === 'dm') return extra === undefined && Boolean(a && b) && (me.id === a || me.id === b);
+  if (kind === 'shift' && /^shift:\d{4}-\d{2}-\d{2}:[^:]+$/.test(channel)) {
+    if (me.is_admin) return true;
+    const slot = (db.config.find((c) => c.key === 'schedule:' + a) || {}).value?.[b] || {};
+    return ['truong_ca', 'truc_don', 'shipper'].some((r) => (slot[r] || []).includes(me.id));
+  }
+  return false;
+}
+const CHAT_RLS = {
+  chat_messages: (me, r) => chatCanAccess(me, r.channel),
+  chat_reads: (me, r) => Boolean(me) && r.staff_id === me.id
+};
+
+function chatWriteError(q, me) {
+  if (q.op === 'update' || q.op === 'delete') {
+    if (q.table === 'chat_messages') return 'permission denied for table chat_messages';
+    return null;
+  }
+  const r = q.row || {};
+  if (q.table === 'chat_reads') return r.staff_id === me.id ? null : 'new row violates row-level security policy for table "chat_reads"';
+  if (q.op !== 'insert') return 'permission denied for table chat_messages';
+  const body = String(r.body || '');
+  if (!body.trim() || body.length > 1000) return 'new row for relation "chat_messages" violates check constraint';
+  if (r.sender_id !== me.id || !chatCanAccess(me, r.channel)) return 'new row violates row-level security policy for table "chat_messages"';
+  return null;
 }
 
 function staffOf(token) {
@@ -62,7 +100,10 @@ const ORDER_DEFAULTS = {
 function query(q, me) {
   const rows = db[q.table];
   if (!rows) return { error: { message: `relation "${q.table}" does not exist` } };
-  const match = (r) => q.filters.every(([c, v]) => String(r[c]) === String(v));
+  const cmp = (a, b) => (typeof a === 'number' ? a - Number(b) : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+  const OPS = { eq: (a, b) => String(a) === String(b), lt: (a, b) => cmp(a, b) < 0, gt: (a, b) => cmp(a, b) > 0,
+    in: (a, b) => b.map(String).includes(String(a)) };
+  const match = (r) => q.filters.every(([c, v, op]) => OPS[op || 'eq'](r[c], v)) && (!CHAT_RLS[q.table] || CHAT_RLS[q.table](me, r));
   if (q.op === 'select') {
     let out = rows.filter(match);
     if (q.order) {
@@ -76,14 +117,20 @@ function query(q, me) {
   if (q.table === 'staff' && !me.is_admin) {
     return { error: { code: '42501', message: 'new row violates row-level security policy for table "staff"' } };
   }
+  if (CHAT_RLS[q.table]) {
+    const err = chatWriteError(q, me);
+    if (err) return { error: { code: '42501', message: err } };
+  }
   journal.push({ at: now(), by: me.username, op: q.op, table: q.table, row: q.row, filters: q.filters });
   const pk = PK[q.table];
   if (q.op === 'insert' || q.op === 'upsert') {
     const row = { ...clone(q.row), created_at: now() };
     if (q.table === 'orders') row.num = nextNum++;
     if (q.table === 'logs') row.id = nextLog++;
+    if (q.table === 'chat_messages') row.id = nextChat++;
+    if (q.table === 'chat_reads') { delete row.created_at; row.last_read_at = row.last_read_at || now(); }
     if (q.table === 'orders') Object.keys(ORDER_DEFAULTS).forEach((k) => { if (row[k] === undefined) row[k] = clone(ORDER_DEFAULTS[k]); });
-    const i = rows.findIndex((r) => r[pk] === row[pk]);
+    const i = rows.findIndex((r) => keyOf(q.table, r) === keyOf(q.table, row));
     if (i !== -1 && q.op === 'insert') return { error: { code: '23505', message: 'duplicate key value violates unique constraint' } };
     if (i !== -1) {
       const old = rows[i];
@@ -169,8 +216,9 @@ http.createServer(async (req, res) => {
   if (p === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write(': ok\n\n');
-    listeners.add(res);
-    req.on('close', () => listeners.delete(res));
+    const l = { res, token: url.searchParams.get('token') || '' };
+    listeners.add(l);
+    req.on('close', () => listeners.delete(l));
     return;
   }
   if (p === '/api/auth' && req.method === 'POST') {
@@ -192,7 +240,7 @@ http.createServer(async (req, res) => {
   // Ảnh chụp toàn bộ database (không có PIN) + nhật ký ghi: để đối chiếu kết quả test.
   if (p === '/api/dump') {
     return send(res, 200, { orders: db.orders, products: db.products, staff: db.staff.map(publicStaff),
-      config: db.config, logs: db.logs, journal });
+      config: db.config, logs: db.logs, chat_messages: db.chat_messages, chat_reads: db.chat_reads, journal });
   }
   if (p === '/e2e/' || p === '/e2e/index.html') {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')

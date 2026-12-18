@@ -1,23 +1,28 @@
 window.AppViews = window.AppViews || {};
 
 window.AppViews.Orders = (function () {
-  var draft = {
-    customerName: '',
-    customerPhone: '',
-    createdBy: '',
-    kpiStaffId: '',
-    orderType: 'ship',
-    address: '',
-    shipFee: 0,
-    shipperId: '',
-    scheduledDate: '',
-    scheduledTime: '',
-    discountType: 'amount',
-    discountValue: 0,
-    isPaid: false,
-    note: '',
-    items: []
-  };
+  function emptyDraft(userId) {
+    return {
+      customerName: '',
+      customerPhone: '',
+      createdBy: '',
+      kpiStaffId: userId || '',
+      orderType: 'ship',
+      address: '',
+      pickupPoint: '',
+      shipFee: 0,
+      shipperId: '',
+      scheduledDate: '',
+      scheduledTime: '',
+      discountType: 'amount',
+      discountValue: 0,
+      isPaid: false,
+      note: '',
+      items: []
+    };
+  }
+
+  var draft = emptyDraft('');
 
   var lastUserId = null;
   var catalogSearch = '';
@@ -25,19 +30,36 @@ window.AppViews.Orders = (function () {
   var queueTab = 'active';
   var queueFilter = 'all';
   var queueSearch = '';
-  var splitLeftPct = 56;
   var editingOrderId = null;
+  var detailOrderId = null;
   var submitting = false;
+  var schedOpen = false; // đã bấm "Hẹn giờ…" nhưng chưa chọn giờ
+  var sheetOpen = false; // giỏ hàng dạng khay trượt trên điện thoại
+  var mobilePane = null; // 'new' | 'queue'; null = theo vai
+  var moreOpen = false;
+  var modalKey = '';
+  var modalOpenedAt = 0;
+  var scrollMem = {};
+
+  var ACTIVE_STATUSES = ['waiting_shipper', 'picked_up', 'delivering', 'counter_ready', 'pending_approval'];
+  var STRIPE = {
+    pending_approval: 's-red',
+    waiting_shipper: 's-amber',
+    picked_up: 's-blue',
+    delivering: 's-blue',
+    counter_ready: 's-green',
+    scheduled: 's-violet'
+  };
 
   function ensureDraftDefaults() {
     var user = window.AppStore.getCurrentUser();
-    var state = window.AppStore.getState();
     var shiftInfo = window.AppStore.getActiveShiftStaff();
 
     if (user && user.id !== lastUserId) {
       lastUserId = user.id;
       draft.createdBy = '';
       draft.kpiStaffId = user.id;
+      mobilePane = null;
     }
 
     var creatorValid = shiftInfo.entries.some(function (e) {
@@ -59,20 +81,74 @@ window.AppViews.Orders = (function () {
     if (!draft.kpiStaffId && user) {
       draft.kpiStaffId = user.id;
     }
+
+    // Quầy lấy hàng: ghi cho cả đơn giao (shipper biết lấy ở đâu) lẫn đơn lấy tại quầy.
+    var names = pickupNames();
+    if (names.length && names.indexOf(draft.pickupPoint) === -1) {
+      var remembered = '';
+      try { remembered = sessionStorage.getItem(PICKUP_KEY) || ''; } catch (e) { /* bỏ qua */ }
+      draft.pickupPoint = names.indexOf(remembered) !== -1 ? remembered : names[0];
+    }
+  }
+
+  var PICKUP_KEY = 'bbb-od-pickup';
+
+  function pickupNames() {
+    return (window.AppStore.getState().pickupPoints || []).map(function (p) {
+      return p.name;
+    });
+  }
+
+  function setPickup(name) {
+    draft.pickupPoint = name;
+    try { sessionStorage.setItem(PICKUP_KEY, name); } catch (e) { /* bỏ qua */ }
+  }
+
+  function pickupOptions(selected) {
+    var esc = window.AppUtils.esc;
+    var names = pickupNames();
+    if (selected && names.indexOf(selected) === -1) names.unshift(selected);
+    return names
+      .map(function (n) {
+        return '<option value="' + esc(n) + '"' + (selected === n ? ' selected' : '') + '>' + esc(n) + '</option>';
+      })
+      .join('');
+  }
+
+  function findProduct(id) {
+    return window.AppStore.getState().products.find(function (p) {
+      return p.id === id;
+    });
+  }
+
+  function findOrder(id) {
+    return window.AppStore.getState().orders.find(function (o) {
+      return o.id === id;
+    });
+  }
+
+  function staffName(id, short) {
+    if (!id) return '';
+    var s = window.AppStore.getState().staff.find(function (x) {
+      return x.id === id;
+    });
+    if (!s) return '';
+    return short ? window.AppUtils.shortName(s.name) : s.name;
   }
 
   function addItem(productId) {
-    var state = window.AppStore.getState();
-    var prod = state.products.find(function (p) {
-      return p.id === productId;
-    });
+    var prod = findProduct(productId);
     if (!prod || prod.stock <= 0) return;
 
     var existing = draft.items.find(function (it) {
       return it.productId === productId;
     });
     if (existing) {
-      if (existing.qty < prod.stock) existing.qty += 1;
+      if (existing.qty >= prod.stock) {
+        window.AppMain.toast('Chỉ còn ' + prod.stock + ' ' + prod.name);
+        return;
+      }
+      existing.qty += 1;
     } else {
       draft.items.push({
         productId: prod.id,
@@ -86,10 +162,7 @@ window.AppViews.Orders = (function () {
   }
 
   function changeItemQty(productId, delta) {
-    var state = window.AppStore.getState();
-    var prod = state.products.find(function (p) {
-      return p.id === productId;
-    });
+    var prod = findProduct(productId);
     var idx = draft.items.findIndex(function (it) {
       return it.productId === productId;
     });
@@ -97,8 +170,12 @@ window.AppViews.Orders = (function () {
     var nextQty = draft.items[idx].qty + delta;
     if (nextQty <= 0) {
       draft.items.splice(idx, 1);
+      if (!draft.items.length) sheetOpen = false;
     } else {
       var maxStock = prod ? prod.stock : nextQty;
+      if (delta > 0 && nextQty > maxStock) {
+        window.AppMain.toast('Chỉ còn ' + maxStock + ' ' + draft.items[idx].name);
+      }
       draft.items[idx].qty = Math.min(nextQty, maxStock);
     }
     window.AppMain.render();
@@ -106,38 +183,38 @@ window.AppViews.Orders = (function () {
 
   function clearDraft() {
     var user = window.AppStore.getCurrentUser();
-    var state = window.AppStore.getState();
-    draft = {
-      customerName: '',
-      customerPhone: '',
-      createdBy: '',
-      kpiStaffId: user ? user.id : '',
-      orderType: 'ship',
-      address: '',
-      shipFee: 0,
-      shipperId: '',
-      scheduledDate: '',
-      scheduledTime: '',
-      discountType: 'amount',
-      discountValue: 0,
-      isPaid: false,
-      note: '',
-      items: []
-    };
+    draft = emptyDraft(user ? user.id : '');
+    schedOpen = false;
+    sheetOpen = false;
+    moreOpen = false;
     ensureDraftDefaults();
+  }
+
+  function focusField(id) {
+    sheetOpen = false;
+    window.AppMain.render();
+    var el = document.getElementById(id);
+    if (el) el.focus();
   }
 
   function submitOrder() {
     if (!draft.customerName.trim()) {
       window.AppMain.toast('Vui lòng nhập tên khách hàng');
+      focusField('ord-cust');
       return;
     }
     if (!draft.items.length) {
-      window.AppMain.toast('Vui lòng chọn ít nhất 1 sản phẩm');
+      window.AppMain.toast('Vui lòng chọn ít nhất 1 món');
       return;
     }
     if (draft.orderType === 'ship' && !draft.address.trim()) {
       window.AppMain.toast('Vui lòng nhập địa chỉ giao hàng cho Shipper');
+      focusField('ord-addr');
+      return;
+    }
+    if (draft.scheduledDate && !draft.scheduledTime) {
+      window.AppMain.toast('Đơn hẹn cần có giờ giao');
+      focusField('ord-sched');
       return;
     }
 
@@ -170,8 +247,560 @@ window.AppViews.Orders = (function () {
       });
   }
 
-  function renderOrderCard(o) {
+  // ── Nhãn & tính giờ ──────────────────────────────────────────────
+
+  function schedShort(d, t) {
+    var utils = window.AppUtils;
+    var today = utils.todayIso();
+    if (!d || d === today) return t || 'hôm nay';
+    if (d === utils.addDaysIso(today, 1)) return (t ? t + ' ' : '') + 'ngày mai';
+    return utils.formatScheduledLabel(d, t);
+  }
+
+  function ctaLabel() {
+    if (draft.scheduledDate || draft.scheduledTime) {
+      return 'Tạo đơn · hẹn ' + schedShort(draft.scheduledDate, draft.scheduledTime);
+    }
+    if (draft.orderType === 'pickup') return 'Tạo đơn tại quầy';
+    if (draft.shipperId) return 'Tạo đơn · giao ' + staffName(draft.shipperId, true);
+    return 'Tạo đơn';
+  }
+
+  function minutesSince(dateIso, time) {
+    if (!dateIso || !time) return null;
+    var t = new Date(dateIso + 'T' + time + ':00').getTime();
+    if (isNaN(t)) return null;
+    return Math.round((Date.now() - t) / 60000);
+  }
+
+  // Số phút tới giờ hẹn (âm = đã quá giờ); null nếu chưa có giờ.
+  function minutesToSchedule(o) {
+    if (!o.scheduledTime) return null;
+    var m = minutesSince(o.scheduledDate || window.AppUtils.todayIso(), o.scheduledTime);
+    return m === null ? null : -m;
+  }
+
+  function orderArea(o) {
+    if (o.orderType !== 'ship') return o.pickupPoint || 'Tại quầy';
+    return o.address || 'Chưa ghi địa chỉ';
+  }
+
+  function orderStatusText(o) {
+    var sp = staffName(o.shipperId, true);
+    switch (o.status) {
+      case 'waiting_shipper':
+        return 'chờ phân shipper';
+      case 'delivering':
+        return sp ? sp + ' đang giao' : 'đang giao';
+      case 'picked_up':
+        return sp ? sp + ' đã lấy hàng' : 'đã lấy hàng';
+      case 'counter_ready':
+        return 'chờ khách nhận';
+      case 'pending_approval':
+        return 'khách đặt, chờ duyệt';
+      case 'scheduled':
+        return sp ? 'giao cho ' + sp : 'chưa phân shipper';
+      default:
+        return window.AppUtils.statusMeta(o.status).label.toLowerCase();
+    }
+  }
+
+  function shipperOptions(selectedId, emptyLabel, withLoad) {
     var state = window.AppStore.getState();
+    var esc = window.AppUtils.esc;
+    var shippers = window.AppStore.getActiveShiftShippers();
+    var html =
+      '<option value="">' + esc(emptyLabel) + '</option>' +
+      shippers
+        .map(function (s) {
+          var load = '';
+          if (withLoad) {
+            var n = state.orders.filter(function (ord) {
+              return ord.shipperId === s.id && (ord.status === 'delivering' || ord.status === 'picked_up');
+            }).length;
+            load = ' (' + n + ' đang giao)';
+          }
+          return '<option value="' + esc(s.id) + '"' + (selectedId === s.id ? ' selected' : '') + '>' + esc(s.name) + load + '</option>';
+        })
+        .join('');
+    if (selectedId && !shippers.some(function (s) { return s.id === selectedId; })) {
+      var orig = state.staff.find(function (s) { return s.id === selectedId; });
+      if (orig) html += '<option value="' + esc(orig.id) + '" selected>' + esc(orig.name) + '</option>';
+    }
+    return html;
+  }
+
+  function matchesCatalog(p) {
+    if (activeCategory !== 'all' && p.categoryId !== activeCategory) return false;
+    var q = window.AppUtils.normalizeVi(catalogSearch);
+    return !q || window.AppUtils.normalizeVi(p.name).indexOf(q) !== -1;
+  }
+
+  function orderHay(o) {
+    return window.AppUtils.normalizeVi(o.id + ' ' + o.customerName + ' ' + o.customerPhone + ' ' + o.address);
+  }
+
+  function matchesQueueSearch(hay) {
+    var q = window.AppUtils.normalizeVi(queueSearch);
+    return !q || hay.indexOf(q) !== -1;
+  }
+
+  // ── Khối khách hàng ──────────────────────────────────────────────
+
+  function renderCustomer() {
+    var state = window.AppStore.getState();
+    var utils = window.AppUtils;
+    var esc = utils.esc;
+    var ic = window.AppIcons.icon;
+    var isShip = draft.orderType === 'ship';
+    var hasSched = Boolean(draft.scheduledDate || draft.scheduledTime);
+    var showSched = isShip && (schedOpen || hasSched);
+    var today = utils.todayIso();
+    var tomorrow = utils.addDaysIso(today, 1);
+
+    var placeField = isShip
+      ? '<div class="field od-f od-f-addr"><label class="field-label" for="ord-addr">Địa chỉ</label>' +
+        '<div class="od-inp-icon">' + ic('mapPin') +
+        '<input id="ord-addr" class="input" autocomplete="off" placeholder="Toà, phòng…" value="' + esc(draft.address) + '" /></div></div>'
+      : pickupNames().length
+        ? '<div class="field od-f od-f-addr"><label class="field-label" for="ord-pickup">Điểm lấy hàng</label>' +
+          '<select id="ord-pickup" class="select">' + pickupOptions(draft.pickupPoint) + '</select></div>'
+        : '';
+
+    var shipRows = '';
+    if (isShip) {
+      var zoneChips = state.shipZones
+        .map(function (z) {
+          var active = Number(draft.shipFee) === Number(z.fee);
+          var feeText = Number(z.fee) === 0 ? 'miễn phí' : utils.formatVnd(z.fee);
+          return (
+            '<button type="button" class="chip' + (active ? ' active' : '') + '" data-ship-fee="' + z.fee + '" aria-pressed="' + active + '">' +
+            esc(z.label) + ' · ' + feeText +
+            '</button>'
+          );
+        })
+        .join('');
+
+      var schedChipLabel = hasSched ? 'Hẹn ' + schedShort(draft.scheduledDate, draft.scheduledTime) : 'Hẹn giờ…';
+
+      var pkNames = pickupNames();
+      shipRows =
+        (pkNames.length > 1
+          ? '<div class="od-chiprow" aria-label="Lấy hàng tại">' +
+            '<span class="od-chiprow-label">Lấy hàng tại</span>' +
+            pkNames
+              .map(function (n) {
+                var on = draft.pickupPoint === n;
+                return '<button type="button" class="chip' + (on ? ' active' : '') + '" data-pickup="' + esc(n) + '" aria-pressed="' + on + '">' + esc(n) + '</button>';
+              })
+              .join('') +
+            '</div>'
+          : '') +
+        '<div class="od-chiprow" aria-label="Địa điểm nhanh">' +
+        '<span class="od-chiprow-label">Đến nhanh</span>' +
+        state.quickLocations
+          .map(function (loc) {
+            return '<button type="button" class="chip" data-quick-loc="' + esc(loc) + '">' + esc(loc) + '</button>';
+          })
+          .join('') +
+        '</div>' +
+        '<div class="od-zone-time">' +
+        '<div class="od-chiprow">' +
+        '<span class="od-chiprow-label">Khoảng cách</span>' +
+        zoneChips +
+        '</div>' +
+        '<div class="od-chiprow od-timerow">' +
+        '<span class="od-vsep" aria-hidden="true"></span>' +
+        '<span class="od-chiprow-label">Thời gian</span>' +
+        '<button type="button" class="chip od-chip-time' + (!showSched ? ' active' : '') + '" data-sched-mode="now">Giao ngay</button>' +
+        '<button type="button" class="chip od-chip-time' + (showSched ? ' active' : '') + '" data-sched-mode="later">' + ic('clock') + '<span id="od-sched-chip-label">' + esc(schedChipLabel) + '</span></button>' +
+        '</div>' +
+        '</div>' +
+        (showSched
+          ? '<div class="od-sched">' +
+            '<div class="od-sched-inputs">' +
+            '<label class="field od-f"><span class="field-label">Ngày</span><input id="ord-sched-date" type="date" class="input" value="' + esc(draft.scheduledDate) + '" /></label>' +
+            '<label class="field od-f"><span class="field-label">Giờ</span><input id="ord-sched" type="time" class="input" value="' + esc(draft.scheduledTime) + '" /></label>' +
+            '</div>' +
+            '<div class="od-sched-quick">' +
+            '<button type="button" class="chip chip-sm' + (draft.scheduledDate === today ? ' active' : '') + '" data-quick-sched-date="0">Hôm nay</button>' +
+            '<button type="button" class="chip chip-sm' + (draft.scheduledDate === tomorrow ? ' active' : '') + '" data-quick-sched-date="1">Ngày mai</button>' +
+            '<button type="button" class="chip chip-sm" data-quick-sched="30">+30 phút</button>' +
+            '<button type="button" class="chip chip-sm" data-quick-sched="60">+1 giờ</button>' +
+            '<button type="button" class="chip chip-sm" data-quick-sched="120">+2 giờ</button>' +
+            '</div>' +
+            '</div>'
+          : '');
+    }
+
+    return (
+      '<section class="card od-cust" aria-label="Thông tin khách">' +
+      '<div class="od-cust-row">' +
+      '<div class="seg od-type" role="group" aria-label="Loại đơn">' +
+      '<button type="button" class="' + (isShip ? 'active' : '') + '" data-order-type="ship" aria-pressed="' + isShip + '">' + ic('truck') + 'Giao tận nơi</button>' +
+      '<button type="button" class="' + (!isShip ? 'active' : '') + '" data-order-type="pickup" aria-pressed="' + !isShip + '">' + ic('store') + 'Lấy tại quầy</button>' +
+      '</div>' +
+      '<div class="field od-f"><label class="field-label" for="ord-cust">Tên khách</label><input id="ord-cust" class="input" autocomplete="off" placeholder="Tên khách hàng" value="' + esc(draft.customerName) + '" /></div>' +
+      '<div class="field od-f"><label class="field-label" for="ord-phone">Số điện thoại</label><input id="ord-phone" class="input" type="tel" inputmode="tel" autocomplete="off" placeholder="09xx xxx xxx" value="' + esc(draft.customerPhone) + '" /></div>' +
+      placeField +
+      '</div>' +
+      shipRows +
+      '</section>'
+    );
+  }
+
+  // ── Lưới món ─────────────────────────────────────────────────────
+
+  function renderProducts() {
+    var state = window.AppStore.getState();
+    var utils = window.AppUtils;
+    var esc = utils.esc;
+    var ic = window.AppIcons.icon;
+    var comboInfo = utils.calcOrderCombos(draft);
+    var anyVisible = false;
+
+    var catChips =
+      '<button type="button" class="chip' + (activeCategory === 'all' ? ' active' : '') + '" data-cat="all">Tất cả</button>' +
+      state.categories
+        .map(function (c) {
+          return '<button type="button" class="chip' + (activeCategory === c.id ? ' active' : '') + '" data-cat="' + esc(c.id) + '">' + esc(c.name) + '</button>';
+        })
+        .join('');
+
+    var comboHints = utils.AUTO_COMBO_RULES
+      .map(function (r) {
+        var matched = comboInfo.combos.some(function (c) { return c.id === r.id; });
+        return (
+          '<span class="od-combo-hint' + (matched ? ' on' : '') + '" title="' + esc(r.desc) + '">' +
+          (matched ? ic('check') : '') + esc(r.name) + ' <span class="od-muted">' + esc(r.desc) + ' · ' + utils.formatVnd(r.price) + '</span>' +
+          '</span>'
+        );
+      })
+      .join('');
+
+    var cards = state.products
+      .filter(function (p) {
+        return p.visible;
+      })
+      .map(function (p) {
+        var cat = state.categories.find(function (c) {
+          return c.id === p.categoryId;
+        });
+        var inCart = draft.items.find(function (it) {
+          return it.productId === p.id;
+        });
+        var out = p.stock <= 0;
+        var meta = window.AppIcons.productIconMeta(p, cat);
+        var show = matchesCatalog(p);
+        if (show) anyVisible = true;
+        var stockCls = out ? ' none' : p.stock <= 5 ? ' low' : '';
+
+        var action;
+        if (out) {
+          action = '<button type="button" class="btn btn-soft od-add" disabled>Hết hàng</button>';
+        } else if (inCart) {
+          action =
+            '<div class="od-step">' +
+            '<button type="button" data-qty-minus="' + esc(p.id) + '" aria-label="Bớt 1 ' + esc(p.name) + '">' + ic('minus') + '</button>' +
+            '<span>' + inCart.qty + '</span>' +
+            '<button type="button" data-qty-plus="' + esc(p.id) + '" aria-label="Thêm 1 ' + esc(p.name) + '"' + (inCart.qty >= p.stock ? ' disabled' : '') + '>' + ic('plus') + '</button>' +
+            '</div>';
+        } else {
+          action = '<button type="button" class="btn od-add" data-add-prod="' + esc(p.id) + '">' + ic('plus') + 'Thêm</button>';
+        }
+
+        return (
+          '<article class="card od-prod' + (inCart ? ' in' : '') + (out ? ' out' : '') + '" data-name="' + esc(utils.normalizeVi(p.name)) + '" data-cat="' + esc(p.categoryId) + '"' + (show ? '' : ' hidden') + '>' +
+          '<div class="od-prod-img">' +
+          (meta.img
+            ? '<img src="' + esc(meta.img) + '" alt="" width="64" height="64" decoding="async" />'
+            : ic(meta.icon, 'icon-lg')) +
+          '</div>' +
+          '<span class="od-stock' + stockCls + '">' + (out ? 'Hết hàng' : 'Còn ' + p.stock) + '</span>' +
+          (inCart ? '<span class="od-prod-qty" aria-label="' + inCart.qty + ' trong giỏ">' + inCart.qty + '</span>' : '') +
+          '<h3 class="od-prod-name">' + esc(p.name) + '</h3>' +
+          '<div class="od-prod-price mono">' + utils.formatVnd(p.price) + '</div>' +
+          action +
+          '</article>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="od-prodbar">' +
+      '<label class="od-search">' + ic('search') +
+      '<input id="cat-search" class="input" type="search" autocomplete="off" placeholder="Tìm món" aria-label="Tìm món" value="' + esc(catalogSearch) + '" /></label>' +
+      '<div class="od-cats" role="group" aria-label="Danh mục">' + catChips + '</div>' +
+      '</div>' +
+      '<div class="od-combo-hints">' + comboHints + '</div>' +
+      '<div class="od-prods" id="od-prods">' + cards + '</div>' +
+      '<p class="od-empty" id="od-prods-empty"' + (anyVisible ? ' hidden' : '') + '>Không có món phù hợp</p>'
+    );
+  }
+
+  // ── Đơn mới (giỏ) ────────────────────────────────────────────────
+
+  function renderOrderPanel() {
+    var state = window.AppStore.getState();
+    var utils = window.AppUtils;
+    var esc = utils.esc;
+    var ic = window.AppIcons.icon;
+    var isShip = draft.orderType === 'ship';
+
+    var subtotal = utils.calcOrderSubtotal(draft);
+    var comboInfo = utils.calcOrderCombos(draft);
+    var total = utils.calcOrderTotal(draft);
+    var totalQty = draft.items.reduce(function (s, it) {
+      return s + it.qty;
+    }, 0);
+
+    var lines = draft.items.length
+      ? draft.items
+          .map(function (it) {
+            var p = findProduct(it.productId);
+            var cat = p ? state.categories.find(function (c) { return c.id === p.categoryId; }) : null;
+            var meta = window.AppIcons.productIconMeta(p || { name: it.name }, cat);
+            var atMax = p && it.qty >= p.stock;
+            return (
+              '<div class="od-line">' +
+              '<div class="od-line-img">' + (meta.img ? '<img src="' + esc(meta.img) + '" alt="" width="36" height="36" decoding="async" />' : ic(meta.icon)) + '</div>' +
+              '<div class="od-line-main">' +
+              '<div class="od-line-name">' + esc(it.name) + '</div>' +
+              '<div class="od-line-q mono">' + it.qty + ' × ' + utils.formatVnd(it.price) + '</div>' +
+              '</div>' +
+              '<div class="od-line-end">' +
+              '<div class="od-line-total mono">' + utils.formatVnd(it.price * it.qty) + '</div>' +
+              '<div class="od-step od-step-sm">' +
+              '<button type="button" data-qty-minus="' + esc(it.productId) + '" aria-label="' + (it.qty === 1 ? 'Bỏ ' : 'Bớt 1 ') + esc(it.name) + '">' + ic(it.qty === 1 ? 'trash' : 'minus') + '</button>' +
+              '<span>' + it.qty + '</span>' +
+              '<button type="button" data-qty-plus="' + esc(it.productId) + '" aria-label="Thêm 1 ' + esc(it.name) + '"' + (atMax ? ' disabled' : '') + '>' + ic('plus') + '</button>' +
+              '</div>' +
+              '</div>' +
+              '<input class="od-line-note" data-item-note="' + esc(it.productId) + '" placeholder="Ghi chú món" aria-label="Ghi chú cho ' + esc(it.name) + '" value="' + esc(it.note) + '" />' +
+              '</div>'
+            );
+          })
+          .join('')
+      : '<p class="od-empty od-empty-cart">Chưa có món. Bấm "Thêm" ở lưới món.</p>';
+
+    var combos = comboInfo.combos
+      .map(function (c) {
+        return '<div class="od-combo"><span>Đã áp ' + (c.qty > 1 ? c.qty + ' × ' : '') + esc(c.name) + '</span><span class="mono">−' + utils.formatVnd(c.savings) + '</span></div>';
+      })
+      .join('');
+
+    var zone = state.shipZones.find(function (z) {
+      return Number(z.fee) === Number(draft.shipFee);
+    });
+
+    var shiftInfo = window.AppStore.getActiveShiftStaff();
+    var creatorOptions = shiftInfo.entries
+      .map(function (e) {
+        var tag = e.role === 'off' ? (e.staff.isAdmin ? 'Admin' : 'Ngoài ca') : utils.roleLabel(e.role);
+        return '<option value="' + esc(e.staff.id) + '"' + (draft.createdBy === e.staff.id ? ' selected' : '') + '>' + esc(e.staff.name) + ' (' + esc(tag) + ')</option>';
+      })
+      .join('');
+    var kpiOptions = state.staff
+      .filter(function (s) {
+        return s.active;
+      })
+      .map(function (s) {
+        var tag = s.isAdmin ? 'Admin' : utils.roleLabel(window.AppStore.getUserShiftRole(s.id));
+        return '<option value="' + esc(s.id) + '"' + (draft.kpiStaffId === s.id ? ' selected' : '') + '>' + esc(s.name) + ' (' + esc(tag) + ')</option>';
+      })
+      .join('');
+
+    return (
+      '<section class="card od-order' + (sheetOpen ? ' is-open' : '') + '" id="od-order" aria-label="Đơn mới" data-keep-scroll="sheet">' +
+      '<div class="od-order-h">' +
+      '<h2>Đơn mới</h2>' +
+      (totalQty ? '<span class="od-muted">' + totalQty + ' món</span>' : '') +
+      (draft.items.length ? '<button type="button" class="btn btn-sm btn-ghost" id="clear-cart">Xoá hết</button>' : '') +
+      '<button type="button" class="icon-btn od-sheet-close" id="od-sheet-close" aria-label="Thu gọn giỏ">' + ic('x') + '</button>' +
+      '</div>' +
+      '<div class="od-lines" data-keep-scroll="lines">' + lines + '</div>' +
+      combos +
+      '<div class="od-sum">' +
+      '<div><span>Tiền món</span><span class="mono">' + utils.formatVnd(Math.max(0, subtotal - comboInfo.totalSavings)) + '</span></div>' +
+      (isShip
+        ? '<div><span>Phí ship' + (zone ? ' · ' + esc(zone.label) : '') + '</span><span class="mono">' + (Number(draft.shipFee) ? utils.formatVnd(draft.shipFee) : 'miễn phí') + '</span></div>'
+        : '') +
+      '<div class="od-tot"><span>Tổng thu</span><b class="mono">' + utils.formatVnd(total) + '</b></div>' +
+      '</div>' +
+      '<div class="od-opts">' +
+      (isShip
+        ? '<label class="od-opt"><span>Shipper</span><select id="ord-shipper" class="select select-sm">' + shipperOptions(draft.shipperId, 'Chưa phân (chờ phân công)', true) + '</select></label>'
+        : '') +
+      '<div class="od-pay">' +
+      '<button type="button" class="chip od-paid' + (draft.isPaid ? ' on' : '') + '" id="toggle-draft-paid" aria-pressed="' + draft.isPaid + '">' +
+      ic('check') + (draft.isPaid ? 'Đã thu VietQR' : 'Chưa thu tiền') +
+      '</button>' +
+      '<button type="button" class="btn btn-sm btn-secondary" id="preview-draft-qr"' + (total <= 0 ? ' disabled' : '') + '>' + ic('qr') + 'Mã QR</button>' +
+      '</div>' +
+      '<input id="ord-note" class="input input-sm" placeholder="Ghi chú đơn (tuỳ chọn)" value="' + esc(draft.note) + '" />' +
+      '<details class="od-more" id="od-more"' + (moreOpen ? ' open' : '') + '>' +
+      '<summary>Người tạo ' + esc(staffName(draft.createdBy, true) || '—') + ' · KPI ' + esc(staffName(draft.kpiStaffId, true) || '—') + '</summary>' +
+      '<label class="od-opt"><span>' + (shiftInfo.hasSchedule ? 'Người tạo · ' + esc(shiftInfo.shift.name) : 'Người tạo') + '</span><select id="ord-creator" class="select select-sm">' + creatorOptions + '</select></label>' +
+      '<label class="od-opt"><span>Người nhận KPI</span><select id="ord-kpi" class="select select-sm">' + kpiOptions + '</select></label>' +
+      '</details>' +
+      '</div>' +
+      '<div class="od-cta">' +
+      '<button type="button" class="btn btn-lg btn-primary btn-block" id="submit-order"' + (submitting ? ' disabled' : '') + '>' +
+      ic('check') + '<span id="od-cta-label">' + esc(submitting ? 'Đang lưu đơn…' : ctaLabel()) + '</span>' +
+      '</button>' +
+      '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderBar() {
+    var utils = window.AppUtils;
+    var ic = window.AppIcons.icon;
+    var totalQty = draft.items.reduce(function (s, it) {
+      return s + it.qty;
+    }, 0);
+    var total = utils.calcOrderTotal(draft);
+    return (
+      '<div class="od-sheet-backdrop" id="od-sheet-backdrop"></div>' +
+      '<div class="od-bar" id="od-bar">' +
+      '<button type="button" class="od-bar-sum" id="od-bar-open" aria-controls="od-order" aria-expanded="' + sheetOpen + '"' + (totalQty ? '' : ' disabled') + '>' +
+      ic('cart') +
+      '<span class="od-bar-txt"><span>' + (totalQty ? totalQty + ' món' : 'Chưa có món') + '</span><b class="mono">' + utils.formatVnd(total) + '</b></span>' +
+      '</button>' +
+      '<button type="button" class="btn btn-primary od-bar-cta" id="submit-order-bar"' + (submitting ? ' disabled' : '') + '>' + (submitting ? 'Đang lưu…' : 'Tạo đơn') + '</button>' +
+      '</div>'
+    );
+  }
+
+  // ── Hàng chờ ─────────────────────────────────────────────────────
+
+  function renderQueueRow(o) {
+    var utils = window.AppUtils;
+    var esc = utils.esc;
+    var ic = window.AppIcons.icon;
+    var total = utils.calcOrderTotal(o);
+    var hay = orderHay(o);
+    var timeHtml = '';
+
+    if (o.status === 'scheduled') {
+      var mins = minutesToSchedule(o);
+      var soon = mins !== null && mins <= 30;
+      timeHtml =
+        '<span class="od-q-time' + (soon ? ' due' : '') + '">' +
+        (soon ? '<span class="od-dot" aria-hidden="true"></span>' : '') +
+        'hẹn ' + esc(schedShort(o.scheduledDate, o.scheduledTime)) +
+        '</span>';
+    } else {
+      var wait = o.date === utils.todayIso() ? minutesSince(o.date, o.time) : null;
+      timeHtml =
+        wait !== null && wait >= 0
+          ? '<span class="od-q-time' + (wait >= 20 ? ' late' : '') + '">' + wait + ' phút</span>'
+          : '<span class="od-q-time">' + esc(o.time || '') + '</span>';
+    }
+
+    var inline = '';
+    if (o.status === 'waiting_shipper' && o.orderType === 'ship') {
+      inline =
+        '<label class="od-q-act"><span class="od-muted">Phân shipper</span>' +
+        '<select class="select select-sm" data-assign-order-shipper="' + esc(o.id) + '" aria-label="Phân shipper cho ' + esc(o.id) + '">' +
+        shipperOptions(o.shipperId, 'Chọn shipper', true) +
+        '</select></label>';
+    } else if (o.status === 'counter_ready') {
+      inline =
+        '<div class="od-q-act"><span class="od-muted">' + (o.isPaid ? 'Đã thu' : 'Chưa thu') + '</span>' +
+        '<button type="button" class="btn btn-sm btn-green" data-complete="' + esc(o.id) + '">' + ic('check') + 'Khách đã nhận</button></div>';
+    }
+
+    return (
+      '<div class="od-q stripe ' + (STRIPE[o.status] || '') + '" data-hay="' + esc(hay) + '"' + (matchesQueueSearch(hay) ? '' : ' hidden') + '>' +
+      '<button type="button" class="od-q-main" data-open-order="' + esc(o.id) + '" aria-label="Xem đơn ' + esc(o.id) + '">' +
+      '<span class="od-q1"><span class="od-q-name">' + esc(o.customerName) + '</span><span class="ticket">' + esc(o.id) + '</span>' +
+      (o.status === 'pending_approval' ? '<span class="badge badge-red">Chờ duyệt</span>' : '') +
+      '</span>' +
+      '<span class="od-q2">' + esc(orderArea(o)) + ' · ' + esc(orderStatusText(o)) + '</span>' +
+      '</button>' +
+      '<div class="od-q-end"><b class="mono">' + utils.formatVnd(total) + '</b>' + timeHtml + '</div>' +
+      inline +
+      '</div>'
+    );
+  }
+
+  function renderQueue(activeOrders, scheduledOrders) {
+    var esc = window.AppUtils.esc;
+    var list = queueTab === 'scheduled' ? scheduledOrders : activeOrders;
+    var countBy = function (fn) {
+      return activeOrders.filter(fn).length;
+    };
+    var filtered = list.filter(function (o) {
+      if (queueTab !== 'active' || queueFilter === 'all') return true;
+      if (queueFilter === 'delivering') return o.status === 'delivering' || o.status === 'picked_up';
+      return o.status === queueFilter;
+    });
+    if (queueTab === 'scheduled') {
+      filtered = filtered.slice().sort(function (a, b) {
+        return ((a.scheduledDate || '') + (a.scheduledTime || '')).localeCompare((b.scheduledDate || '') + (b.scheduledTime || ''));
+      });
+    }
+    var anyVisible = filtered.some(function (o) {
+      return matchesQueueSearch(orderHay(o));
+    });
+    var dueSoon = scheduledOrders.some(function (o) {
+      var m = minutesToSchedule(o);
+      return m !== null && m <= 30;
+    });
+    var filters = [
+      ['all', 'Tất cả', activeOrders.length],
+      ['waiting_shipper', 'Chờ shipper', countBy(function (o) { return o.status === 'waiting_shipper'; })],
+      ['delivering', 'Đang giao', countBy(function (o) { return o.status === 'delivering' || o.status === 'picked_up'; })],
+      ['counter_ready', 'Tại quầy', countBy(function (o) { return o.status === 'counter_ready'; })]
+    ];
+
+    return (
+      '<section class="card od-queue" aria-label="Hàng chờ">' +
+      '<div class="od-queue-h">' +
+      '<div class="seg od-qtabs" role="group" aria-label="Loại hàng chờ">' +
+      '<button type="button" class="' + (queueTab === 'active' ? 'active' : '') + '" data-qtab="active">Đang xử lý <span class="mono">' + activeOrders.length + '</span></button>' +
+      '<button type="button" class="' + (queueTab === 'scheduled' ? 'active' : '') + '" data-qtab="scheduled">' +
+      (dueSoon ? '<span class="od-dot" aria-label="Có đơn sắp tới giờ hẹn"></span>' : '') +
+      'Đặt trước <span class="mono">' + scheduledOrders.length + '</span></button>' +
+      '</div>' +
+      '<label class="od-search od-search-sm">' + window.AppIcons.icon('search') +
+      '<input id="queue-search" class="input input-sm" type="search" autocomplete="off" placeholder="Tìm mã, tên, SĐT" aria-label="Tìm đơn" value="' + esc(queueSearch) + '" /></label>' +
+      '</div>' +
+      (queueTab === 'active'
+        ? '<div class="od-qfilters">' +
+          filters
+            .map(function (f) {
+              return '<button type="button" class="chip chip-sm' + (queueFilter === f[0] ? ' active' : '') + '" data-qfilter="' + f[0] + '">' + f[1] + ' ' + f[2] + '</button>';
+            })
+            .join('') +
+          '</div>'
+        : '') +
+      '<div class="od-qlist" id="od-qlist">' +
+      filtered.map(renderQueueRow).join('') +
+      '</div>' +
+      '<p class="od-empty" id="od-qlist-empty"' + (anyVisible ? ' hidden' : '') + '>' +
+      (list.length ? 'Không có đơn phù hợp' : queueTab === 'scheduled' ? 'Chưa có đơn đặt trước' : 'Chưa có đơn đang xử lý') +
+      '</p>' +
+      '</section>'
+    );
+  }
+
+  // ── Modal: chi tiết đơn & sửa đơn ────────────────────────────────
+
+  function modalClass(key) {
+    // Lần vẽ lại do realtime không chạy lại hiệu ứng mở modal.
+    if (key !== modalKey) {
+      modalKey = key;
+      modalOpenedAt = Date.now();
+    }
+    return Date.now() - modalOpenedAt > 260 ? ' od-modal-static' : '';
+  }
+
+  function renderDetailModal() {
+    if (!detailOrderId) return '';
+    var o = findOrder(detailOrderId);
+    if (!o) return '';
     var utils = window.AppUtils;
     var esc = utils.esc;
     var ic = window.AppIcons.icon;
@@ -179,123 +808,74 @@ window.AppViews.Orders = (function () {
     var meta = utils.statusMeta(o.status);
     var comboInfo = utils.calcOrderCombos(o);
     var total = utils.calcOrderTotal(o);
-
-    var creatorStaff = state.staff.find(function (s) {
-      return s.id === o.createdBy;
+    var canAssign = o.orderType === 'ship' && ['waiting_shipper', 'scheduled', 'delivering', 'picked_up'].indexOf(o.status) !== -1;
+    var sched = utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime);
+    var people = [
+      ['Tạo', staffName(o.createdBy, true)],
+      ['KPI', staffName(o.kpiStaffId, true)],
+      ['Ship', staffName(o.shipperId, true)]
+    ].filter(function (p) {
+      return p[1];
     });
-    var kpiStaff = state.staff.find(function (s) {
-      return s.id === o.kpiStaffId;
-    });
-    var shipperStaff = state.staff.find(function (s) {
-      return s.id === o.shipperId;
-    });
-
-    var shippers = window.AppStore.getActiveShiftShippers();
-    var canAssignInline = o.orderType === 'ship' && ['waiting_shipper', 'scheduled', 'delivering', 'picked_up'].indexOf(o.status) !== -1;
-    var assignOptions =
-      '<option value="">-- Chưa phân Shipper --</option>' +
-      shippers
-        .map(function (s) {
-          var activeCount = state.orders.filter(function (ord) {
-            return ord.shipperId === s.id && (ord.status === 'delivering' || ord.status === 'picked_up');
-          }).length;
-          return (
-            '<option value="' + esc(s.id) + '"' + (o.shipperId === s.id ? ' selected' : '') + '>' +
-            esc(s.name) + ' (' + activeCount + ' đang giao)' +
-            '</option>'
-          );
-        })
-        .join('');
-    if (o.shipperId && !shippers.some(function (s) { return s.id === o.shipperId; }) && shipperStaff) {
-      assignOptions += '<option value="' + esc(shipperStaff.id) + '" selected>' + esc(shipperStaff.name) + '</option>';
-    }
-
-    var itemsHtml = o.items
-      .map(function (it) {
-        return (
-          '<div class="row-between" style="font-size:13px">' +
-          '<span><strong class="mono">' + it.qty + 'x</strong> ' + esc(it.name) +
-          (it.note ? ' <span class="muted">(' + esc(it.note) + ')</span>' : '') +
-          '</span>' +
-          '<span class="mono secondary">' + utils.formatVnd(it.price * it.qty) + '</span>' +
-          '</div>'
-        );
-      })
-      .join('');
 
     return (
-      '<div class="queue-card status-' + esc(o.status) + '">' +
-      '<div class="row-between">' +
-      '<div class="row-gap">' +
-      '<strong class="mono" style="font-size:14px">' + esc(o.id) + '</strong>' +
-      '<span class="badge ' + meta.cls + '"><span class="status-dot"></span>' + esc(meta.label) + '</span>' +
-      '<span class="badge">' + ic(o.orderType === 'ship' ? 'truck' : 'store') +
-      (o.orderType === 'ship' ? 'Shipper' : 'Tại chỗ') + '</span>' +
+      '<div class="modal-backdrop' + modalClass('d:' + o.id) + '" id="order-detail-modal">' +
+      '<div class="modal-card od-detail" role="dialog" aria-modal="true" aria-labelledby="od-detail-title">' +
+      '<div class="modal-head">' +
+      '<h3 class="modal-title" id="od-detail-title"><span class="ticket">' + esc(o.id) + '</span> ' + esc(o.customerName) + '</h3>' +
+      (window.AppChat ? '<button type="button" class="btn btn-sm btn-soft chat-topbar-btn" data-chat-open="order:' + esc(o.id) + '">' + window.AppChat.icon + ' Nhắn<span class="count-badge" data-chat-badge="order:' + esc(o.id) + '" hidden></span></button>' : '') +
+      '<button type="button" class="icon-btn" id="close-detail" aria-label="Đóng">' + ic('x') + '</button>' +
       '</div>' +
-      '<span class="mono muted" style="font-size:12px">' + esc(o.time) + '</span>' +
-      '</div>' +
-      '<div style="font-size:13px;display:flex;flex-direction:column;gap:4px">' +
-      '<div><strong>' + esc(o.customerName) + '</strong>' +
-      (o.customerPhone ? ' <span class="mono muted">· ' + esc(o.customerPhone) + '</span>' : '') +
-      '</div>' +
-      (o.orderType === 'ship'
-        ? '<div class="secondary">' + ic('mapPin') + ' Giao tới: ' + esc(o.address || 'Chưa ghi địa chỉ') + '</div>'
-        : '<div class="secondary">' + ic('store') + ' Nhận tại quầy</div>') +
-      (utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime)
-        ? '<div class="badge badge-blue" style="width:fit-content">' + ic('clock') + ' Hẹn giao ' + esc(utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime)) + '</div>'
-        : '') +
-      (o.note ? '<div class="muted">Ghi chú: ' + esc(o.note) + '</div>' : '') +
-      '</div>' +
-      '<div style="padding:10px 12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);display:flex;flex-direction:column;gap:4px">' +
-      itemsHtml +
-      (comboInfo.combos.length
-        ? '<div class="combo-order-summary">' +
-          comboInfo.combos
-            .map(function (c) {
-              return (
-                '<div class="row-between" style="font-size:12px">' +
-                '<span class="combo-tag">' + c.qty + 'x ' + esc(c.name) + ' (' + utils.formatVnd(c.unitPrice) + ')</span>' +
-                '<span class="mono" style="color:var(--green);font-weight:600">-' + utils.formatVnd(c.savings) + '</span>' +
-                '</div>'
-              );
-            })
-            .join('') +
-          '</div>'
-        : '') +
+      '<div class="od-detail-status"><span class="badge ' + meta.cls + '"><span class="status-dot"></span>' + esc(meta.label) + '</span>' +
+      '<span class="od-muted mono">' + esc(o.time || '') + '</span></div>' +
+      '<dl class="od-dl">' +
+      (o.customerPhone ? '<dt>SĐT</dt><dd><a class="mono" href="tel:' + esc(o.customerPhone) + '">' + esc(o.customerPhone) + '</a></dd>' : '') +
+      '<dt>' + (o.orderType === 'ship' ? 'Giao tới' : 'Nhận tại') + '</dt><dd>' + esc(orderArea(o)) + '</dd>' +
+      (o.orderType === 'ship' && o.pickupPoint ? '<dt>Lấy hàng</dt><dd>' + esc(o.pickupPoint) + '</dd>' : '') +
+      (sched ? '<dt>Hẹn</dt><dd>' + esc(sched) + '</dd>' : '') +
+      (o.note ? '<dt>Ghi chú</dt><dd>' + esc(o.note) + '</dd>' : '') +
+      (people.length ? '<dt>Nhân sự</dt><dd>' + people.map(function (p) { return esc(p[0] + ': ' + p[1]); }).join(' · ') + '</dd>' : '') +
+      '</dl>' +
+      '<div class="od-detail-items">' +
+      o.items
+        .map(function (it) {
+          return (
+            '<div class="od-detail-row"><span><b class="mono">' + it.qty + '×</b> ' + esc(it.name) +
+            (it.note ? ' <span class="od-muted">(' + esc(it.note) + ')</span>' : '') +
+            '</span><span class="mono">' + utils.formatVnd(it.price * it.qty) + '</span></div>'
+          );
+        })
+        .join('') +
+      comboInfo.combos
+        .map(function (c) {
+          return '<div class="od-detail-row od-green"><span>' + c.qty + '× ' + esc(c.name) + '</span><span class="mono">−' + utils.formatVnd(c.savings) + '</span></div>';
+        })
+        .join('') +
       (o.shipFee > 0 && o.orderType === 'ship'
-        ? '<div class="row-between muted" style="font-size:12px;padding-top:4px;border-top:1px dashed var(--border)"><span>Phí ship</span><span class="mono">' + utils.formatVnd(o.shipFee) + '</span></div>'
+        ? '<div class="od-detail-row od-muted"><span>Phí ship</span><span class="mono">' + utils.formatVnd(o.shipFee) + '</span></div>'
         : '') +
+      '<div class="od-detail-row od-detail-total"><span>Tổng thu</span><b class="mono">' + utils.formatVnd(total) + '</b></div>' +
       '</div>' +
-      '<div class="row-between">' +
-      '<div class="row-gap">' +
-      '<button type="button" class="badge ' + (o.isPaid ? 'badge-green' : 'badge-amber') + '" data-toggle-paid="' + esc(o.id) + '">' +
-      (o.isPaid ? 'Đã thu VietQR' : 'Chưa thu · bấm nếu đã thu') +
+      '<div class="od-pay">' +
+      '<button type="button" class="chip od-paid' + (o.isPaid ? ' on' : '') + '" data-toggle-paid="' + esc(o.id) + '" aria-pressed="' + Boolean(o.isPaid) + '">' +
+      ic('check') + (o.isPaid ? 'Đã thu VietQR' : 'Chưa thu · bấm khi đã thu') +
       '</button>' +
-      (creatorStaff ? '<span class="muted" style="font-size:12px">Tạo: ' + esc(utils.shortName(creatorStaff.name)) + '</span>' : '') +
-      (kpiStaff ? '<span class="muted" style="font-size:12px">KPI: ' + esc(utils.shortName(kpiStaff.name)) + '</span>' : '') +
-      (shipperStaff ? '<span class="muted" style="font-size:12px">Ship: ' + esc(utils.shortName(shipperStaff.name)) + '</span>' : '') +
+      '<button type="button" class="btn btn-sm btn-secondary" data-show-qr="' + esc(o.id) + '">' + ic('qr') + 'Mã VietQR</button>' +
       '</div>' +
-      '<strong class="mono" style="font-size:15px">' + utils.formatVnd(total) + '</strong>' +
-      '</div>' +
-      (canAssignInline
-        ? '<div class="assign-shipper-bar">' +
-          '<span class="field-label" style="white-space:nowrap">' + ic('truck') + ' Phân Shipper</span>' +
-          '<select class="select select-sm" data-assign-order-shipper="' + esc(o.id) + '">' + assignOptions + '</select>' +
-          '</div>'
+      (canAssign
+        ? '<label class="od-opt"><span>Phân shipper</span><select class="select select-sm" data-assign-order-shipper="' + esc(o.id) + '">' + shipperOptions(o.shipperId, 'Chưa phân shipper', true) + '</select></label>'
         : '') +
-      '<div class="row-gap" style="padding-top:4px;border-top:1px solid var(--border)">' +
-      '<button type="button" class="btn btn-sm btn-secondary" data-show-qr="' + esc(o.id) + '">' + ic('qr') + ' Mã VietQR</button>' +
+      '<div class="od-detail-actions">' +
       (o.status === 'scheduled'
-        ? '<button type="button" class="btn btn-sm btn-primary" data-to-shipper="' + esc(o.id) + '">' + ic('truck') + (o.shipperId ? ' Giao ngay cho Shipper' : ' Đẩy chờ phân Shipper') + '</button>'
+        ? '<button type="button" class="btn btn-primary" data-to-shipper="' + esc(o.id) + '">' + ic('truck') + (o.shipperId ? 'Giao ngay cho shipper' : 'Đẩy chờ phân shipper') + '</button>'
         : '') +
       (o.status === 'counter_ready'
-        ? '<button type="button" class="btn btn-sm btn-green" data-complete="' + esc(o.id) + '">' + ic('check') + ' Hoàn thành</button>'
+        ? '<button type="button" class="btn btn-green" data-complete="' + esc(o.id) + '">' + ic('check') + 'Hoàn thành</button>'
         : '') +
-      '<button type="button" class="btn btn-sm btn-secondary" data-edit-order="' + esc(o.id) + '">' + ic('edit') + ' Sửa</button>' +
-      '<button type="button" class="btn btn-sm btn-danger-outline" data-cancel-order="' + esc(o.id) + '">' + ic('x') + ' Huỷ</button>' +
-      (isAdmin
-        ? '<button type="button" class="btn btn-sm btn-ghost" data-del-order="' + esc(o.id) + '" title="Xoá đơn">' + ic('trash') + '</button>'
-        : '') +
+      '<button type="button" class="btn btn-secondary" data-edit-order="' + esc(o.id) + '">' + ic('edit') + 'Sửa</button>' +
+      '<button type="button" class="btn btn-danger-outline" data-cancel-order="' + esc(o.id) + '">' + ic('x') + 'Huỷ đơn</button>' +
+      (isAdmin ? '<button type="button" class="btn btn-ghost od-del" data-del-order="' + esc(o.id) + '">' + ic('trash') + 'Xoá</button>' : '') +
+      '</div>' +
       '</div>' +
       '</div>'
     );
@@ -306,9 +886,7 @@ window.AppViews.Orders = (function () {
     var state = window.AppStore.getState();
     var esc = window.AppUtils.esc;
     var ic = window.AppIcons.icon;
-    var o = state.orders.find(function (item) {
-      return item.id === editingOrderId;
-    });
+    var o = findOrder(editingOrderId);
     if (!o) return '';
 
     var shiftInfo = window.AppStore.getActiveShiftStaff();
@@ -322,57 +900,45 @@ window.AppViews.Orders = (function () {
     var editCreatorHtml = editCreatorOpts
       .map(function (e) {
         var tag = e.role === 'off' ? (e.staff.isAdmin ? 'Admin' : 'Ngoài ca') : window.AppUtils.roleLabel(e.role);
-        return (
-          '<option value="' + esc(e.staff.id) + '"' + (o.createdBy === e.staff.id ? ' selected' : '') + '>' +
-          esc(e.staff.name) + ' (' + esc(tag) + ')' +
-          '</option>'
-        );
+        return '<option value="' + esc(e.staff.id) + '"' + (o.createdBy === e.staff.id ? ' selected' : '') + '>' + esc(e.staff.name) + ' (' + esc(tag) + ')</option>';
       })
       .join('');
 
-    var editShippers = window.AppStore.getActiveShiftShippers();
-    var editShipperHtml =
-      '<option value="">-- Chưa phân Shipper --</option>' +
-      editShippers
-        .map(function (s) {
-          return '<option value="' + esc(s.id) + '"' + (o.shipperId === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>';
-        })
-        .join('');
-    if (o.shipperId && !editShippers.some(function (s) { return s.id === o.shipperId; })) {
-      var origSp = state.staff.find(function (s) { return s.id === o.shipperId; });
-      if (origSp) {
-        editShipperHtml += '<option value="' + esc(origSp.id) + '" selected>' + esc(origSp.name) + '</option>';
-      }
-    }
+    var hasSched = Boolean(o.scheduledDate || o.scheduledTime);
 
     return (
-      '<div class="modal-backdrop" id="edit-order-modal">' +
-      '<div class="modal-card">' +
+      '<div class="modal-backdrop' + modalClass('e:' + o.id) + '" id="edit-order-modal">' +
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="od-edit-title">' +
       '<div class="modal-head">' +
-      '<h3 class="modal-title">Chỉnh sửa đơn ' + esc(o.id) + '</h3>' +
-      '<button type="button" class="btn btn-sm btn-ghost" id="close-edit-order">' + ic('x') + '</button>' +
+      '<h3 class="modal-title" id="od-edit-title">Sửa đơn <span class="ticket">' + esc(o.id) + '</span></h3>' +
+      '<button type="button" class="icon-btn" id="close-edit-order" aria-label="Đóng">' + ic('x') + '</button>' +
       '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:12px">' +
-      '<div class="grid-2">' +
-      '<div class="field"><label class="field-label">Khách hàng</label><input id="ed-name" class="input" value="' + esc(o.customerName) + '" /></div>' +
-      '<div class="field"><label class="field-label">SĐT</label><input id="ed-phone" class="input" value="' + esc(o.customerPhone) + '" /></div>' +
+      '<div class="od-edit">' +
+      '<div class="od-edit-2">' +
+      '<div class="field"><label class="field-label" for="ed-name">Khách hàng</label><input id="ed-name" class="input" value="' + esc(o.customerName) + '" /></div>' +
+      '<div class="field"><label class="field-label" for="ed-phone">SĐT</label><input id="ed-phone" class="input mono" type="tel" inputmode="tel" value="' + esc(o.customerPhone) + '" /></div>' +
       '</div>' +
-      '<div class="grid-2">' +
+      '<div class="od-edit-2">' +
       '<div class="field"><label class="field-label" for="ed-creator">Người tạo (trực ca)</label><select id="ed-creator" class="select">' + editCreatorHtml + '</select></div>' +
       (o.orderType === 'ship'
-        ? '<div class="field"><label class="field-label" for="ed-shipper">Phân công Shipper</label><select id="ed-shipper" class="select">' + editShipperHtml + '</select></div>'
+        ? '<div class="field"><label class="field-label" for="ed-shipper">Phân công shipper</label><select id="ed-shipper" class="select">' + shipperOptions(o.shipperId, 'Chưa phân shipper', false) + '</select></div>'
         : '') +
       '</div>' +
-      '<div class="field"><label class="field-label">Địa chỉ giao</label><input id="ed-addr" class="input" value="' + esc(o.address) + '" /></div>' +
-      '<div class="field"><label class="field-label">Phí ship (đ)</label><input id="ed-ship" type="number" min="0" step="1000" class="input" value="' + Number(o.shipFee || 0) + '" /></div>' +
-      '<div class="field"><label class="field-label" for="ed-sched-date">Hẹn giao (ngày & giờ)</label>' +
-      '<div class="sched-time-row">' +
-      '<div class="sched-input-group"><span class="sched-sub-label">Ngày hẹn</span><input id="ed-sched-date" type="date" class="input" value="' + esc(o.scheduledDate || '') + '" /></div>' +
-      '<div class="sched-input-group"><span class="sched-sub-label">Giờ hẹn</span><input id="ed-sched" type="time" class="input" value="' + esc(o.scheduledTime || '') + '" /></div>' +
-      '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-ed-sched" title="Xoá lịch hẹn giao"' + (o.scheduledDate || o.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
+      '<div class="od-edit-2">' +
+      '<div class="field"><label class="field-label" for="ed-addr">Địa chỉ giao</label><input id="ed-addr" class="input" value="' + esc(o.address) + '" /></div>' +
+      '<div class="field"><label class="field-label" for="ed-ship">Phí ship (đ)</label><input id="ed-ship" type="number" inputmode="numeric" min="0" step="1000" class="input mono" value="' + Number(o.shipFee || 0) + '" /></div>' +
+      '</div>' +
+      (pickupNames().length > 1
+        ? '<div class="field"><label class="field-label" for="ed-pickup">' + (o.orderType === 'ship' ? 'Lấy hàng tại' : 'Điểm lấy hàng') + '</label><select id="ed-pickup" class="select">' + pickupOptions(o.pickupPoint) + '</select></div>'
+        : '') +
+      '<div class="field"><span class="field-label">Hẹn giao</span>' +
+      '<div class="od-edit-sched">' +
+      '<input id="ed-sched-date" type="date" class="input" aria-label="Ngày hẹn" value="' + esc(o.scheduledDate || '') + '" />' +
+      '<input id="ed-sched" type="time" class="input" aria-label="Giờ hẹn" value="' + esc(o.scheduledTime || '') + '" />' +
+      '<button type="button" class="icon-btn" id="clear-ed-sched" aria-label="Xoá lịch hẹn"' + (hasSched ? '' : ' hidden') + '>' + ic('x') + '</button>' +
       '</div></div>' +
-      '<div class="field"><label class="field-label">Ghi chú đơn</label><textarea id="ed-note" class="textarea">' + esc(o.note) + '</textarea></div>' +
-      '<div class="row-gap" style="justify-content:flex-end;margin-top:8px">' +
+      '<div class="field"><label class="field-label" for="ed-note">Ghi chú đơn</label><textarea id="ed-note" class="textarea">' + esc(o.note) + '</textarea></div>' +
+      '<div class="od-edit-actions">' +
       '<button type="button" class="btn btn-secondary" id="cancel-edit-order">Đóng</button>' +
       '<button type="button" class="btn btn-primary" id="save-edit-order">Lưu thay đổi</button>' +
       '</div>' +
@@ -382,527 +948,162 @@ window.AppViews.Orders = (function () {
     );
   }
 
+  // ── Render ───────────────────────────────────────────────────────
+
   function render() {
     ensureDraftDefaults();
     var state = window.AppStore.getState();
     var user = window.AppStore.getCurrentUser();
-    var utils = window.AppUtils;
-    var esc = utils.esc;
-    var ic = window.AppIcons.icon;
 
-    var subtotal = utils.calcOrderSubtotal(draft);
-    var comboInfo = utils.calcOrderCombos(draft);
-    var total = utils.calcOrderTotal(draft);
-    var totalQty = draft.items.reduce(function (s, it) {
-      return s + it.qty;
-    }, 0);
+    if (!mobilePane) {
+      // Trưởng ca/Admin chủ yếu điều phối → mở hàng chờ; Trực đơn mở form tạo đơn.
+      var role = user ? window.AppStore.getUserShiftRole(user.id) : 'off';
+      mobilePane = role === 'truc_don' || role === 'shipper' ? 'new' : 'queue';
+    }
 
-    var comboHintHtml =
-      '<div class="combo-hint-bar">' +
-      '<span class="combo-hint-title">Tự động áp combo:</span>' +
-      utils.AUTO_COMBO_RULES
-        .map(function (r) {
-          var matched = comboInfo.combos.find(function (c) { return c.id === r.id; });
-          return (
-            '<span class="combo-hint-pill' + (matched ? ' active' : '') + '" title="' + esc(r.desc) + '">' +
-            '<strong>' + esc(r.name) + '</strong> (' + esc(r.desc) + ') · <span class="mono">' + utils.formatVnd(r.price) + '</span>' +
-            (matched ? ' ✓' : '') +
-            '</span>'
-          );
-        })
-        .join('') +
-      '</div>';
-
-    var comboAppliedHtml = comboInfo.combos.length
-      ? '<div class="combo-applied-box" id="combo-applied-box">' +
-        '<div class="row-between">' +
-        '<span class="combo-applied-title">Đã tự động áp dụng Combo</span>' +
-        '<span class="badge badge-green mono">Tiết kiệm -' + utils.formatVnd(comboInfo.totalSavings) + '</span>' +
-        '</div>' +
-        comboInfo.combos
-          .map(function (c) {
-            return (
-              '<div class="combo-applied-row">' +
-              '<div>' +
-              '<strong>' + c.qty + 'x ' + esc(c.name) + '</strong>' +
-              '<span class="muted" style="font-size:12px"> · ' + esc(c.desc) + '</span>' +
-              '</div>' +
-              '<div class="row-gap" style="gap:6px">' +
-              '<span class="mono muted" style="text-decoration:line-through;font-size:12px">' + utils.formatVnd(c.regularTotal) + '</span>' +
-              '<strong class="mono" style="color:var(--green)">' + utils.formatVnd(c.comboTotal) + '</strong>' +
-              '</div>' +
-              '</div>'
-            );
-          })
-          .join('') +
-        '</div>'
-      : '';
-
-    var shiftInfo = window.AppStore.getActiveShiftStaff();
-    var creatorOptions = shiftInfo.entries
-      .map(function (e) {
-        var tag = e.role === 'off' ? (e.staff.isAdmin ? 'Admin' : 'Ngoài ca') : utils.roleLabel(e.role);
-        return (
-          '<option value="' + esc(e.staff.id) + '"' + (draft.createdBy === e.staff.id ? ' selected' : '') + '>' +
-          esc(e.staff.name) + ' (' + esc(tag) + ')' +
-          '</option>'
-        );
-      })
-      .join('');
-    var creatorLabel = shiftInfo.hasSchedule
-      ? 'Người tạo · Trực ' + shiftInfo.shift.name
-      : 'Người tạo · Chưa có lịch ' + shiftInfo.shift.name;
-
-    var activeStaff = state.staff.filter(function (s) {
-      return s.active;
-    });
-
-    var kpiOptions = activeStaff
-      .map(function (s) {
-        var role = utils.roleLabel(window.AppStore.getUserShiftRole(s.id));
-        var tag = s.isAdmin ? 'Admin' : role;
-        return (
-          '<option value="' + esc(s.id) + '"' + (draft.kpiStaffId === s.id ? ' selected' : '') + '>' +
-          esc(s.name) + ' (' + esc(tag) + ')' +
-          '</option>'
-        );
-      })
-      .join('');
-
-    var shiftShippers = window.AppStore.getActiveShiftShippers();
-    var draftShipperOptions =
-      '<option value="">-- Chưa phân (chờ phân công) --</option>' +
-      shiftShippers
-        .map(function (s) {
-          var activeCount = state.orders.filter(function (ord) {
-            return ord.shipperId === s.id && (ord.status === 'delivering' || ord.status === 'picked_up');
-          }).length;
-          return (
-            '<option value="' + esc(s.id) + '"' + (draft.shipperId === s.id ? ' selected' : '') + '>' +
-            esc(s.name) + ' (' + activeCount + ' đang giao)' +
-            '</option>'
-          );
-        })
-        .join('');
-
-    var catChips =
-      '<button type="button" class="chip chip-sm ' + (activeCategory === 'all' ? 'active' : '') + '" data-cat="all">Tất cả</button>' +
-      state.categories
-        .map(function (c) {
-          return (
-            '<button type="button" class="chip chip-sm ' + (activeCategory === c.id ? 'active' : '') + '" data-cat="' + esc(c.id) + '">' +
-            ic(c.icon) + ' ' + esc(c.name) +
-            '</button>'
-          );
-        })
-        .join('');
-
-    var visibleProducts = state.products.filter(function (p) {
-      if (!p.visible) return false;
-      if (activeCategory !== 'all' && p.categoryId !== activeCategory) return false;
-      if (catalogSearch.trim() && p.name.toLowerCase().indexOf(catalogSearch.toLowerCase()) === -1) return false;
-      return true;
-    });
-
-    var catalogHtml = visibleProducts
-      .map(function (p) {
-        var cat = state.categories.find(function (c) {
-          return c.id === p.categoryId;
-        });
-        var inCart = draft.items.find(function (it) {
-          return it.productId === p.id;
-        });
-        var stockCls = p.stock <= 0 ? 'badge-red' : p.stock <= 3 ? 'badge-amber' : 'badge-green';
-        var stockText = p.stock <= 0 ? 'Hết hàng' : 'Còn ' + p.stock;
-
-        return (
-          '<div class="product-card' + (p.stock <= 0 ? ' out' : '') + '">' +
-          '<div>' +
-          '<div class="product-top">' +
-          window.AppIcons.renderProductIcon(p, cat) +
-          '<span class="badge ' + stockCls + '">' + stockText + '</span>' +
-          '</div>' +
-          '<div class="product-name" style="margin-top:8px">' + esc(p.name) + '</div>' +
-          '</div>' +
-          '<div class="row-between" style="margin-top:4px">' +
-          '<span class="product-price">' + utils.formatVnd(p.price) + '</span>' +
-          (inCart
-            ? '<div class="stepper">' +
-              '<button type="button" data-qty-minus="' + esc(p.id) + '">' + ic('minus') + '</button>' +
-              '<span>' + inCart.qty + '</span>' +
-              '<button type="button" data-qty-plus="' + esc(p.id) + '">' + ic('plus') + '</button>' +
-              '</div>'
-            : '<button type="button" class="btn btn-sm btn-secondary" data-add-prod="' + esc(p.id) + '"' + (p.stock <= 0 ? ' disabled' : '') + '>' +
-              ic('plus') + ' Thêm</button>') +
-          '</div>' +
-          '</div>'
-        );
-      })
-      .join('');
-
-    var cartItemsHtml = draft.items.length
-      ? draft.items
-          .map(function (it) {
-            return (
-              '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px">' +
-              '<div class="row-between">' +
-              '<span style="font-weight:500">' + esc(it.name) + '</span>' +
-              '<div class="row-gap">' +
-              '<div class="stepper">' +
-              '<button type="button" data-qty-minus="' + esc(it.productId) + '">' + ic('minus') + '</button>' +
-              '<span>' + it.qty + '</span>' +
-              '<button type="button" data-qty-plus="' + esc(it.productId) + '">' + ic('plus') + '</button>' +
-              '</div>' +
-              '<span class="mono" style="min-width:74px;text-align:right">' + utils.formatVnd(it.price * it.qty) + '</span>' +
-              '</div>' +
-              '</div>' +
-              '<input class="input input-sm" data-item-note="' + esc(it.productId) + '" placeholder="Ghi chú món (tuỳ chọn)" value="' + esc(it.note) + '" />' +
-              '</div>'
-            );
-          })
-          .join('')
-      : '<p class="muted" style="margin:8px 0;font-size:13px">Chưa có món trong giỏ. Chọn sản phẩm ở danh mục phía trên.</p>';
-
-    // Right Queue
     var activeOrders = state.orders.filter(function (o) {
-      return ['waiting_shipper', 'picked_up', 'delivering', 'counter_ready', 'pending_approval'].indexOf(o.status) !== -1;
+      return ACTIVE_STATUSES.indexOf(o.status) !== -1;
     });
     var scheduledOrders = state.orders.filter(function (o) {
       return o.status === 'scheduled';
     });
-
-    var listSource = queueTab === 'scheduled' ? scheduledOrders : activeOrders;
-    var filteredQueue = listSource.filter(function (o) {
-      if (queueTab === 'active' && queueFilter !== 'all') {
-        if (queueFilter === 'delivering') {
-          if (o.status !== 'delivering' && o.status !== 'picked_up') return false;
-        } else if (o.status !== queueFilter) {
-          return false;
-        }
-      }
-      if (queueSearch.trim()) {
-        var q = queueSearch.toLowerCase();
-        var hay = (o.id + ' ' + o.customerName + ' ' + o.customerPhone + ' ' + o.address).toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
-      return true;
-    });
-
-    var statusCounts = {
-      waiting_shipper: activeOrders.filter(function (o) { return o.status === 'waiting_shipper'; }).length,
-      picked_up: activeOrders.filter(function (o) { return o.status === 'picked_up'; }).length,
-      delivering: activeOrders.filter(function (o) { return o.status === 'delivering'; }).length,
-      counter_ready: activeOrders.filter(function (o) { return o.status === 'counter_ready'; }).length
-    };
-
-    var draftSchedLabel = utils.formatScheduledLabel(draft.scheduledDate, draft.scheduledTime);
-    var ctaLabel = draftSchedLabel
-      ? 'Lưu đơn Đặt trước (' + draftSchedLabel + ')'
-      : draft.orderType === 'ship'
-        ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
-        : 'Tạo đơn Tại chỗ';
+    if (!editingOrderId && !detailOrderId) modalKey = '';
 
     return (
-      '<div class="order-shell" style="--split-left:' + splitLeftPct + '%">' +
-      '<div class="order-panel">' +
-
-      // Customer & Intake Form
-      '<div class="card card-pad zone-card zone-blue" style="display:flex;flex-direction:column;gap:14px">' +
-      '<div class="row-between">' +
-      '<strong class="zone-title">Thông tin nhận đơn</strong>' +
-      '<span class="badge badge-blue">Trực đơn phân Shipper · VietQR</span>' +
+      '<div class="od' + (sheetOpen ? ' sheet-open' : '') + '" id="od-root" data-pane="' + mobilePane + '">' +
+      '<div class="seg od-pane-seg" role="group" aria-label="Chế độ xem">' +
+      '<button type="button" class="' + (mobilePane === 'new' ? 'active' : '') + '" data-pane="new">Tạo đơn</button>' +
+      '<button type="button" class="' + (mobilePane === 'queue' ? 'active' : '') + '" data-pane="queue">Hàng chờ' + (activeOrders.length + scheduledOrders.length ? ' <span class="count-badge">' + (activeOrders.length + scheduledOrders.length) + '</span>' : '') + '</button>' +
       '</div>' +
-      '<div class="grid-2">' +
-      '<div class="field"><label class="field-label" for="ord-cust">Khách hàng *</label><input id="ord-cust" class="input" placeholder="Tên khách hàng" value="' + esc(draft.customerName) + '" /></div>' +
-      '<div class="field"><label class="field-label" for="ord-phone">SĐT</label><input id="ord-phone" class="input" placeholder="09xx xxx xxx" value="' + esc(draft.customerPhone) + '" /></div>' +
+      '<div class="od-left">' +
+      renderCustomer() +
+      renderProducts() +
       '</div>' +
-      '<div class="grid-2">' +
-      '<div class="field">' +
-      '<label class="field-label" for="ord-creator">' + esc(creatorLabel) + '</label>' +
-      '<select id="ord-creator" class="select select-sm">' + creatorOptions + '</select>' +
+      '<aside class="od-side" data-keep-scroll="side">' +
+      renderOrderPanel() +
+      renderQueue(activeOrders, scheduledOrders) +
+      '</aside>' +
+      renderBar() +
       '</div>' +
-      '<div class="field">' +
-      '<label class="field-label" for="ord-kpi">Người nhận KPI</label>' +
-      '<select id="ord-kpi" class="select select-sm">' + kpiOptions + '</select>' +
-      '</div>' +
-      '</div>' +
-
-      '<div class="field">' +
-      '<label class="field-label">Loại đơn</label>' +
-      '<div class="row-gap">' +
-      '<button type="button" class="chip ' + (draft.orderType === 'ship' ? 'active' : '') + '" data-order-type="ship">' + ic('truck') + ' Giao hàng (Shipper)</button>' +
-      '<button type="button" class="chip ' + (draft.orderType === 'pickup' ? 'active' : '') + '" data-order-type="pickup">' + ic('store') + ' Tại chỗ</button>' +
-      '</div>' +
-      '</div>' +
-
-      (draft.orderType === 'ship'
-        ? '<div style="display:flex;flex-direction:column;gap:12px;padding-top:12px;border-top:1px solid var(--border)">' +
-          '<div class="field">' +
-          '<label class="field-label" for="ord-addr">Địa chỉ giao hàng *</label>' +
-          '<input id="ord-addr" class="input" placeholder="Nhập địa chỉ hoặc chọn nhanh bên dưới" value="' + esc(draft.address) + '" />' +
-          '<div class="row-gap" style="margin-top:4px">' +
-          state.quickLocations
-            .map(function (loc) {
-              return '<button type="button" class="chip chip-sm" data-quick-loc="' + esc(loc) + '">+ ' + esc(loc) + '</button>';
-            })
-            .join('') +
-          '</div>' +
-          '</div>' +
-          '<div class="field">' +
-          '<label class="field-label">Phí ship theo khoảng cách</label>' +
-          '<div class="row-gap">' +
-          state.shipZones
-            .map(function (z) {
-              var active = Number(draft.shipFee) === Number(z.fee);
-              var feeText = Number(z.fee) === 0 ? 'Miễn phí' : utils.formatVnd(z.fee);
-              return (
-                '<button type="button" class="chip chip-sm ' + (active ? 'active' : '') + '" data-ship-fee="' + z.fee + '">' +
-                feeText + ' · ' + esc(z.label) +
-                '</button>'
-              );
-            })
-            .join('') +
-          '</div>' +
-          '</div>' +
-          '<div class="field">' +
-          '<label class="field-label" for="ord-shipper">Phân công Shipper giao ngay</label>' +
-          '<select id="ord-shipper" class="select">' + draftShipperOptions + '</select>' +
-          '</div>' +
-          '<div class="field">' +
-          '<label class="field-label" for="ord-sched-date">Hẹn giao (tuỳ chọn)</label>' +
-          '<div class="sched-time-row">' +
-          '<div class="sched-input-group">' +
-          '<span class="sched-sub-label">Ngày hẹn</span>' +
-          '<input id="ord-sched-date" type="date" class="input" value="' + esc(draft.scheduledDate) + '" />' +
-          '</div>' +
-          '<div class="sched-input-group">' +
-          '<span class="sched-sub-label">Giờ hẹn</span>' +
-          '<input id="ord-sched" type="time" class="input" value="' + esc(draft.scheduledTime) + '" />' +
-          '</div>' +
-          '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-sched-btn" title="Xoá lịch hẹn giao"' + (draft.scheduledDate || draft.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
-          '</div>' +
-          '<div class="row-gap" style="margin-top:4px">' +
-          '<button type="button" class="chip chip-sm' + (draft.scheduledDate === utils.todayIso() ? ' active' : '') + '" data-quick-sched-date="0">Hôm nay</button>' +
-          '<button type="button" class="chip chip-sm' + (draft.scheduledDate === utils.addDaysIso(utils.todayIso(), 1) ? ' active' : '') + '" data-quick-sched-date="1">Ngày mai</button>' +
-          '<button type="button" class="chip chip-sm" data-quick-sched="30">+30 phút</button>' +
-          '<button type="button" class="chip chip-sm" data-quick-sched="60">+1 giờ</button>' +
-          '<button type="button" class="chip chip-sm" data-quick-sched="120">+2 giờ</button>' +
-          '</div>' +
-          '</div>' +
-          '</div>'
-        : '') +
-      '</div>' +
-
-      // Catalog
-      '<div class="card card-pad zone-card zone-amber" style="display:flex;flex-direction:column;gap:12px">' +
-      '<div class="row-between">' +
-      '<strong class="zone-title">Danh mục sản phẩm</strong>' +
-      '<div class="search-wrap">' +
-      '<input id="cat-search" class="input input-sm" placeholder="Tìm sản phẩm" value="' + esc(catalogSearch) + '" />' +
-      '</div>' +
-      '</div>' +
-      '<div class="row-gap">' + catChips + '</div>' +
-      comboHintHtml +
-      '<div class="catalog-grid">' +
-      (catalogHtml || '<p class="muted">Không có sản phẩm phù hợp</p>') +
-      '</div>' +
-      '</div>' +
-
-      // Cart & VietQR Payment
-      '<div class="card card-pad zone-card zone-green" style="display:flex;flex-direction:column;gap:12px">' +
-      '<div class="row-between">' +
-      '<strong class="zone-title">Giỏ hàng (' + totalQty + ' món)</strong>' +
-      (draft.items.length ? '<button type="button" class="btn btn-sm btn-ghost" id="clear-cart">Xoá giỏ</button>' : '') +
-      '</div>' +
-      '<div>' + cartItemsHtml + '</div>' +
-      comboAppliedHtml +
-      '<div class="cart-summary-box">' +
-      '<div class="row-between secondary"><span>' + (comboInfo.combos.length ? 'Tạm tính (giá lẻ)' : 'Tạm tính') + '</span><span class="mono">' + utils.formatVnd(subtotal) + '</span></div>' +
-      (comboInfo.totalSavings > 0
-        ? '<div class="row-between" style="color:var(--green);font-weight:500"><span>Ưu đãi combo tự động</span><span class="mono">-' + utils.formatVnd(comboInfo.totalSavings) + '</span></div>'
-        : '') +
-      (draft.orderType === 'ship' ? '<div class="row-between secondary"><span>Phí ship</span><span class="mono">' + utils.formatVnd(draft.shipFee) + '</span></div>' : '') +
-      '<div class="row-between" style="padding-top:6px;border-top:1px solid var(--border);font-size:15px"><strong>Tổng cộng</strong><strong class="mono" style="color:var(--accent-hover)">' + utils.formatVnd(total) + '</strong></div>' +
-      '</div>' +
-
-      '<div class="payment-box">' +
-      '<div>' +
-      '<div style="font-weight:600;color:var(--green);display:flex;align-items:center;gap:6px">' + ic('qr') + ' Phương thức: VietQR / Chuyển khoản</div>' +
-      '<div style="font-size:12px;color:var(--text-secondary)">Đã bỏ thu tiền mặt · Khách quét QR để thanh toán</div>' +
-      '</div>' +
-      '<button type="button" class="btn btn-sm btn-secondary" id="preview-draft-qr"' + (total <= 0 ? ' disabled' : '') + '>' + ic('qr') + ' Hiện mã QR</button>' +
-      '</div>' +
-
-      '<div class="row-between">' +
-      '<button type="button" class="btn btn-sm ' + (draft.isPaid ? 'btn-green' : 'btn-secondary') + '" id="toggle-draft-paid">' +
-      ic('check') + (draft.isPaid ? ' Đã thu tiền qua VietQR' : ' Chưa thu tiền — bấm nếu đã thu') +
-      '</button>' +
-      '</div>' +
-
-      '<input id="ord-note" class="input" placeholder="Ghi chú đơn (tuỳ chọn)" value="' + esc(draft.note) + '" />' +
-      '<button type="button" class="btn btn-lg btn-primary" id="submit-order" style="width:100%"' + (submitting ? ' disabled' : '') + '>' +
-      ic(draft.orderType === 'ship' ? 'truck' : 'check') + ' ' + (submitting ? 'Đang lưu đơn…' : ctaLabel) +
-      (total > 0 ? ' · ' + utils.formatVnd(total) : '') +
-      '</button>' +
-      '</div>' +
-
-      '</div>' +
-
-      '<div class="order-divider" id="order-divider" title="Kéo để chỉnh tỷ lệ hai cột"></div>' +
-
-      // Right Queue Panel
-      '<div class="order-panel zone-queue-wrap">' +
-      '<div class="row-between" style="padding:0 2px">' +
-      '<strong class="zone-title" style="color:var(--zone-coral-title)">Hàng chờ xử lý đơn</strong>' +
-      '<span class="badge badge-accent mono">' + activeOrders.length + ' đang chạy · ' + scheduledOrders.length + ' đặt trước</span>' +
-      '</div>' +
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">' +
-      '<div class="row-between">' +
-      '<div class="row-gap">' +
-      '<button type="button" class="chip ' + (queueTab === 'active' ? 'active' : '') + '" data-qtab="active">Đang xử lý (' + activeOrders.length + ')</button>' +
-      '<button type="button" class="chip ' + (queueTab === 'scheduled' ? 'active' : '') + '" data-qtab="scheduled">Đặt trước (' + scheduledOrders.length + ')</button>' +
-      '</div>' +
-      '<input id="queue-search" class="input input-sm search-input" placeholder="Tìm mã đơn, khách, SĐT" value="' + esc(queueSearch) + '" />' +
-      '</div>' +
-
-      (queueTab === 'active'
-        ? '<div class="row-gap">' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'all' ? 'active' : '') + '" data-qfilter="all">Tất cả (' + activeOrders.length + ')</button>' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'waiting_shipper' ? 'active' : '') + '" data-qfilter="waiting_shipper">Chờ phân Shipper (' + statusCounts.waiting_shipper + ')</button>' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'delivering' ? 'active' : '') + '" data-qfilter="delivering">Đang giao (' + (statusCounts.delivering + statusCounts.picked_up) + ')</button>' +
-          '<button type="button" class="chip chip-sm ' + (queueFilter === 'counter_ready' ? 'active' : '') + '" data-qfilter="counter_ready">Tại quầy (' + statusCounts.counter_ready + ')</button>' +
-          '</div>'
-        : '') +
-      '</div>' +
-
-      (filteredQueue.length
-        ? filteredQueue.map(renderOrderCard).join('')
-        : '<div class="card card-pad" style="text-align:center"><p class="muted" style="margin:0">' +
-          (queueTab === 'scheduled' ? 'Chưa có đơn đặt trước theo lịch hẹn' : 'Hiện chưa có đơn hàng đang xử lý') +
-          '</p></div>') +
-      '</div>' +
-      '</div>' +
+      renderDetailModal() +
       renderEditModal()
     );
   }
 
+  // ── Bind ─────────────────────────────────────────────────────────
+
+  function setSheet(root, open) {
+    sheetOpen = Boolean(open);
+    var panel = root.querySelector('#od-order');
+    var od = root.querySelector('#od-root');
+    var btn = root.querySelector('#od-bar-open');
+    if (panel) panel.classList.toggle('is-open', sheetOpen);
+    if (od) od.classList.toggle('sheet-open', sheetOpen);
+    if (btn) btn.setAttribute('aria-expanded', String(sheetOpen));
+  }
+
+  function applyCatalogFilter(root) {
+    var q = window.AppUtils.normalizeVi(catalogSearch);
+    var any = false;
+    root.querySelectorAll('.od-prod').forEach(function (card) {
+      var show =
+        (activeCategory === 'all' || card.getAttribute('data-cat') === activeCategory) &&
+        (!q || card.getAttribute('data-name').indexOf(q) !== -1);
+      card.hidden = !show;
+      if (show) any = true;
+    });
+    var empty = root.querySelector('#od-prods-empty');
+    if (empty) empty.hidden = any;
+  }
+
+  function applyQueueFilter(root) {
+    var any = false;
+    root.querySelectorAll('.od-q').forEach(function (row) {
+      var show = matchesQueueSearch(row.getAttribute('data-hay') || '');
+      row.hidden = !show;
+      if (show) any = true;
+    });
+    var empty = root.querySelector('#od-qlist-empty');
+    if (empty) {
+      empty.hidden = any;
+      if (!any && root.querySelector('.od-q')) empty.textContent = 'Không có đơn phù hợp';
+    }
+  }
+
+  // Ô tìm kiếm chỉ lọc DOM của lưới/danh sách, không vẽ lại cả trang.
+  function bindSearch(root, id, onValue) {
+    var el = root.querySelector('#' + id);
+    if (!el) return;
+    el.addEventListener('input', function (e) {
+      onValue(e.target.value);
+    });
+  }
+
   function bind(root) {
-    var bindInput = function (id, key, parseFn) {
+    var utils = window.AppUtils;
+
+    // Giữ vị trí cuộn của các vùng cuộn riêng khi vẽ lại.
+    root.querySelectorAll('[data-keep-scroll]').forEach(function (el) {
+      var key = el.getAttribute('data-keep-scroll');
+      if (scrollMem[key]) el.scrollTop = scrollMem[key];
+      el.addEventListener(
+        'scroll',
+        function () {
+          scrollMem[key] = el.scrollTop;
+        },
+        { passive: true }
+      );
+    });
+
+    var bindInput = function (id, key) {
       var el = root.querySelector('#' + id);
       if (!el) return;
       el.addEventListener('input', function (e) {
-        draft[key] = parseFn ? parseFn(e.target.value) : e.target.value;
+        draft[key] = e.target.value;
       });
     };
-
     bindInput('ord-cust', 'customerName');
     bindInput('ord-phone', 'customerPhone');
     bindInput('ord-addr', 'address');
     bindInput('ord-note', 'note');
 
-    var creatorSel = root.querySelector('#ord-creator');
-    if (creatorSel) {
-      creatorSel.addEventListener('change', function (e) {
-        draft.createdBy = e.target.value;
+    var bindSelect = function (id, key, rerender) {
+      var el = root.querySelector('#' + id);
+      if (!el) return;
+      el.addEventListener('change', function (e) {
+        draft[key] = e.target.value;
+        if (rerender) window.AppMain.render();
+      });
+    };
+    var pickupSel = root.querySelector('#ord-pickup');
+    if (pickupSel) {
+      pickupSel.addEventListener('change', function (e) {
+        setPickup(e.target.value);
       });
     }
-    var kpiSel = root.querySelector('#ord-kpi');
-    if (kpiSel) {
-      kpiSel.addEventListener('change', function (e) {
-        draft.kpiStaffId = e.target.value;
-      });
-    }
-    var shipperSel = root.querySelector('#ord-shipper');
-    if (shipperSel) {
-      shipperSel.addEventListener('change', function (e) {
-        draft.shipperId = e.target.value;
+    root.querySelectorAll('[data-pickup]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setPickup(btn.getAttribute('data-pickup'));
         window.AppMain.render();
       });
-    }
-    var schedDateEl = root.querySelector('#ord-sched-date');
-    var schedEl = root.querySelector('#ord-sched');
-    var clearSchedBtn = root.querySelector('#clear-sched-btn');
-    var updateSchedUi = function () {
-      var utils = window.AppUtils;
-      var hasSched = Boolean(draft.scheduledDate || draft.scheduledTime);
-      if (clearSchedBtn) {
-        clearSchedBtn.style.display = hasSched ? '' : 'none';
-      }
-      var todayStr = utils.todayIso();
-      root.querySelectorAll('[data-quick-sched-date]').forEach(function (chip) {
-        var delta = Number(chip.getAttribute('data-quick-sched-date')) || 0;
-        var targetIso = delta === 0 ? todayStr : utils.addDaysIso(todayStr, delta);
-        chip.classList.toggle('active', draft.scheduledDate === targetIso);
-      });
-      var btn = root.querySelector('#submit-order');
-      if (btn) {
-        var total = utils.calcOrderTotal(draft);
-        var schedLabel = utils.formatScheduledLabel(draft.scheduledDate, draft.scheduledTime);
-        var ctaLabel = schedLabel
-          ? 'Lưu đơn Đặt trước (' + schedLabel + ')'
-          : draft.orderType === 'ship'
-            ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
-            : 'Tạo đơn Tại chỗ';
-        btn.innerHTML =
-          window.AppIcons.icon(draft.orderType === 'ship' ? 'truck' : 'check') +
-          ' ' + utils.esc(ctaLabel) +
-          (total > 0 ? ' · ' + utils.formatVnd(total) : '');
-      }
-    };
-    if (schedDateEl) {
-      var onSchedDateChange = function (e) {
-        draft.scheduledDate = e.target.value || '';
-        updateSchedUi();
-      };
-      schedDateEl.addEventListener('input', onSchedDateChange);
-      schedDateEl.addEventListener('change', onSchedDateChange);
-    }
-    if (schedEl) {
-      var onSchedChange = function (e) {
-        draft.scheduledTime = e.target.value || '';
-        if (draft.scheduledTime && !draft.scheduledDate) {
-          draft.scheduledDate = window.AppUtils.todayIso();
-          if (schedDateEl) schedDateEl.value = draft.scheduledDate;
-        }
-        updateSchedUi();
-      };
-      schedEl.addEventListener('input', onSchedChange);
-      schedEl.addEventListener('change', onSchedChange);
-    }
-    if (clearSchedBtn) {
-      clearSchedBtn.addEventListener('click', function () {
-        draft.scheduledDate = '';
-        draft.scheduledTime = '';
-        if (schedDateEl) schedDateEl.value = '';
-        if (schedEl) schedEl.value = '';
-        updateSchedUi();
-      });
-    }
-    root.querySelectorAll('[data-quick-sched-date]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var delta = Number(btn.getAttribute('data-quick-sched-date')) || 0;
-        var todayStr = window.AppUtils.todayIso();
-        draft.scheduledDate = delta === 0 ? todayStr : window.AppUtils.addDaysIso(todayStr, delta);
-        if (schedDateEl) schedDateEl.value = draft.scheduledDate;
-        updateSchedUi();
-      });
     });
-    root.querySelectorAll('[data-quick-sched]').forEach(function (btn) {
+    bindSelect('ord-creator', 'createdBy', true);
+    bindSelect('ord-kpi', 'kpiStaffId', true);
+    bindSelect('ord-shipper', 'shipperId', true);
+
+    var more = root.querySelector('#od-more');
+    if (more) {
+      more.addEventListener('toggle', function () {
+        moreOpen = more.open;
+      });
+    }
+
+    root.querySelectorAll('[data-pane]').forEach(function (btn) {
+      if (btn.tagName !== 'BUTTON') return;
       btn.addEventListener('click', function () {
-        var mins = Number(btn.getAttribute('data-quick-sched')) || 30;
-        var dt = new Date(Date.now() + mins * 60000);
-        var hh = String(dt.getHours()).padStart(2, '0');
-        var mm = String(dt.getMinutes()).padStart(2, '0');
-        draft.scheduledTime = hh + ':' + mm;
-        if (!draft.scheduledDate) {
-          var y = dt.getFullYear();
-          var mo = String(dt.getMonth() + 1).padStart(2, '0');
-          var da = String(dt.getDate()).padStart(2, '0');
-          draft.scheduledDate = y + '-' + mo + '-' + da;
-          if (schedDateEl) schedDateEl.value = draft.scheduledDate;
-        }
-        if (schedEl) schedEl.value = draft.scheduledTime;
-        updateSchedUi();
+        mobilePane = btn.getAttribute('data-pane');
+        sheetOpen = false;
+        window.AppMain.render();
       });
     });
 
@@ -917,7 +1118,8 @@ window.AppViews.Orders = (function () {
       btn.addEventListener('click', function () {
         var loc = btn.getAttribute('data-quick-loc');
         draft.address = draft.address ? draft.address + ', ' + loc : loc;
-        window.AppMain.render();
+        var addr = root.querySelector('#ord-addr');
+        if (addr) addr.value = draft.address;
       });
     });
 
@@ -928,22 +1130,94 @@ window.AppViews.Orders = (function () {
       });
     });
 
-    var catSearch = root.querySelector('#cat-search');
-    if (catSearch) {
-      catSearch.addEventListener('input', function (e) {
-        catalogSearch = e.target.value;
-        if (!e.isComposing) window.AppMain.render();
-      });
-      catSearch.addEventListener('compositionend', function (e) {
-        catalogSearch = e.target.value;
+    // Hẹn giờ
+    root.querySelectorAll('[data-sched-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.getAttribute('data-sched-mode') === 'now') {
+          schedOpen = false;
+          draft.scheduledDate = '';
+          draft.scheduledTime = '';
+        } else {
+          schedOpen = true;
+        }
         window.AppMain.render();
       });
-    }
+    });
 
+    var schedDateEl = root.querySelector('#ord-sched-date');
+    var schedEl = root.querySelector('#ord-sched');
+    // Cập nhật chữ trên nút/chip tại chỗ, không vẽ lại để ô ngày/giờ không mất tiêu điểm.
+    var updateSchedUi = function () {
+      var todayStr = utils.todayIso();
+      root.querySelectorAll('[data-quick-sched-date]').forEach(function (chip) {
+        var delta = Number(chip.getAttribute('data-quick-sched-date')) || 0;
+        chip.classList.toggle('active', draft.scheduledDate === utils.addDaysIso(todayStr, delta));
+      });
+      var label = root.querySelector('#od-cta-label');
+      if (label && !submitting) label.textContent = ctaLabel();
+      var chipLabel = root.querySelector('#od-sched-chip-label');
+      if (chipLabel) {
+        chipLabel.textContent = draft.scheduledDate || draft.scheduledTime
+          ? 'Hẹn ' + schedShort(draft.scheduledDate, draft.scheduledTime)
+          : 'Hẹn giờ…';
+      }
+    };
+    if (schedDateEl) {
+      var onSchedDateChange = function (e) {
+        draft.scheduledDate = e.target.value || '';
+        updateSchedUi();
+      };
+      schedDateEl.addEventListener('input', onSchedDateChange);
+      schedDateEl.addEventListener('change', onSchedDateChange);
+    }
+    if (schedEl) {
+      var onSchedChange = function (e) {
+        draft.scheduledTime = e.target.value || '';
+        if (draft.scheduledTime && !draft.scheduledDate) {
+          draft.scheduledDate = utils.todayIso();
+          if (schedDateEl) schedDateEl.value = draft.scheduledDate;
+        }
+        updateSchedUi();
+      };
+      schedEl.addEventListener('input', onSchedChange);
+      schedEl.addEventListener('change', onSchedChange);
+    }
+    root.querySelectorAll('[data-quick-sched-date]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var delta = Number(btn.getAttribute('data-quick-sched-date')) || 0;
+        draft.scheduledDate = utils.addDaysIso(utils.todayIso(), delta);
+        if (schedDateEl) schedDateEl.value = draft.scheduledDate;
+        updateSchedUi();
+      });
+    });
+    root.querySelectorAll('[data-quick-sched]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mins = Number(btn.getAttribute('data-quick-sched')) || 30;
+        var dt = new Date(Date.now() + mins * 60000);
+        draft.scheduledTime = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+        if (!draft.scheduledDate) {
+          draft.scheduledDate =
+            dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+          if (schedDateEl) schedDateEl.value = draft.scheduledDate;
+        }
+        if (schedEl) schedEl.value = draft.scheduledTime;
+        updateSchedUi();
+      });
+    });
+
+    // Lưới món
+    bindSearch(root, 'cat-search', function (v) {
+      catalogSearch = v;
+      applyCatalogFilter(root);
+    });
     root.querySelectorAll('[data-cat]').forEach(function (btn) {
+      if (btn.tagName !== 'BUTTON') return;
       btn.addEventListener('click', function () {
         activeCategory = btn.getAttribute('data-cat');
-        window.AppMain.render();
+        root.querySelectorAll('button[data-cat]').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        applyCatalogFilter(root);
       });
     });
 
@@ -962,7 +1236,6 @@ window.AppViews.Orders = (function () {
         changeItemQty(btn.getAttribute('data-qty-minus'), -1);
       });
     });
-
     root.querySelectorAll('[data-item-note]').forEach(function (inp) {
       inp.addEventListener('input', function (e) {
         var pid = inp.getAttribute('data-item-note');
@@ -971,13 +1244,25 @@ window.AppViews.Orders = (function () {
       });
     });
 
+    // Giỏ / khay trượt
     var clearBtn = root.querySelector('#clear-cart');
     if (clearBtn) {
       clearBtn.addEventListener('click', function () {
         draft.items = [];
+        sheetOpen = false;
         window.AppMain.render();
       });
     }
+    var barOpen = root.querySelector('#od-bar-open');
+    if (barOpen) {
+      barOpen.addEventListener('click', function () {
+        setSheet(root, !sheetOpen);
+      });
+    }
+    var sheetClose = root.querySelector('#od-sheet-close');
+    if (sheetClose) sheetClose.addEventListener('click', function () { setSheet(root, false); });
+    var sheetBackdrop = root.querySelector('#od-sheet-backdrop');
+    if (sheetBackdrop) sheetBackdrop.addEventListener('click', function () { setSheet(root, false); });
 
     var paidBtn = root.querySelector('#toggle-draft-paid');
     if (paidBtn) {
@@ -990,21 +1275,20 @@ window.AppViews.Orders = (function () {
     var previewQr = root.querySelector('#preview-draft-qr');
     if (previewQr) {
       previewQr.addEventListener('click', function () {
-        var total = window.AppUtils.calcOrderTotal(draft);
         window.AppMain.openQrModal({
           title: 'Thanh toán VietQR cho đơn mới',
-          amount: total,
+          amount: utils.calcOrderTotal(draft),
           addInfo: 'Thanh toan don ' + (draft.customerName || 'BaBayBite')
         });
       });
     }
 
-    var submitBtn = root.querySelector('#submit-order');
-    if (submitBtn) {
-      submitBtn.addEventListener('click', submitOrder);
-    }
+    ['#submit-order', '#submit-order-bar'].forEach(function (sel) {
+      var b = root.querySelector(sel);
+      if (b) b.addEventListener('click', submitOrder);
+    });
 
-    // Queue actions
+    // Hàng chờ
     root.querySelectorAll('[data-qtab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         queueTab = btn.getAttribute('data-qtab');
@@ -1017,34 +1301,46 @@ window.AppViews.Orders = (function () {
         window.AppMain.render();
       });
     });
-    var qSearch = root.querySelector('#queue-search');
-    if (qSearch) {
-      qSearch.addEventListener('input', function (e) {
-        queueSearch = e.target.value;
-        if (!e.isComposing) window.AppMain.render();
-      });
-      qSearch.addEventListener('compositionend', function (e) {
-        queueSearch = e.target.value;
+    bindSearch(root, 'queue-search', function (v) {
+      queueSearch = v;
+      applyQueueFilter(root);
+    });
+
+    root.querySelectorAll('[data-open-order]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        detailOrderId = btn.getAttribute('data-open-order');
         window.AppMain.render();
+      });
+    });
+
+    var closeDetail = function () {
+      detailOrderId = null;
+      window.AppMain.render();
+    };
+    var closeDetailBtn = root.querySelector('#close-detail');
+    if (closeDetailBtn) closeDetailBtn.addEventListener('click', closeDetail);
+    var detailBackdrop = root.querySelector('#order-detail-modal');
+    if (detailBackdrop) {
+      detailBackdrop.addEventListener('click', function (e) {
+        if (e.target === detailBackdrop) closeDetail();
       });
     }
 
     root.querySelectorAll('[data-toggle-paid]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-toggle-paid');
-        var o = window.AppStore.getState().orders.find(function (x) { return x.id === id; });
+        var o = findOrder(id);
         if (o) window.AppStore.updateOrderStatus(id, o.status, { isPaid: !o.isPaid });
       });
     });
 
     root.querySelectorAll('[data-show-qr]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-show-qr');
-        var o = window.AppStore.getState().orders.find(function (x) { return x.id === id; });
+        var o = findOrder(btn.getAttribute('data-show-qr'));
         if (o) {
           window.AppMain.openQrModal({
             title: 'Mã VietQR · ' + o.id,
-            amount: window.AppUtils.calcOrderTotal(o),
+            amount: utils.calcOrderTotal(o),
             addInfo: o.id + ' ' + o.customerName
           });
         }
@@ -1064,14 +1360,15 @@ window.AppViews.Orders = (function () {
     root.querySelectorAll('[data-to-shipper]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-to-shipper');
-        var o = window.AppStore.getState().orders.find(function (x) { return x.id === id; });
-        var nextStatus = o && o.shipperId ? 'delivering' : 'waiting_shipper';
-        window.AppStore.updateOrderStatus(id, nextStatus);
+        var o = findOrder(id);
+        detailOrderId = null;
+        window.AppStore.updateOrderStatus(id, o && o.shipperId ? 'delivering' : 'waiting_shipper');
       });
     });
 
     root.querySelectorAll('[data-complete]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        detailOrderId = null;
         window.AppStore.updateOrderStatus(btn.getAttribute('data-complete'), 'completed');
       });
     });
@@ -1080,6 +1377,7 @@ window.AppViews.Orders = (function () {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-cancel-order');
         if (!window.confirm('Huỷ đơn ' + id + '? Hàng sẽ được hoàn lại kho.')) return;
+        detailOrderId = null;
         window.AppStore.updateOrderStatus(id, 'cancelled');
       });
     });
@@ -1088,6 +1386,7 @@ window.AppViews.Orders = (function () {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del-order');
         if (!window.confirm('Xoá vĩnh viễn đơn ' + id + '? Không khôi phục được.')) return;
+        detailOrderId = null;
         window.AppStore.deleteOrder(id);
       });
     });
@@ -1095,11 +1394,12 @@ window.AppViews.Orders = (function () {
     root.querySelectorAll('[data-edit-order]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         editingOrderId = btn.getAttribute('data-edit-order');
+        detailOrderId = null;
         window.AppMain.render();
       });
     });
 
-    // Edit modal events
+    // Modal sửa đơn
     var closeEdit = function () {
       editingOrderId = null;
       window.AppMain.render();
@@ -1114,8 +1414,7 @@ window.AppViews.Orders = (function () {
     var clearEdSchedBtn = root.querySelector('#clear-ed-sched');
     if (clearEdSchedBtn && (edSchedDateEl || edSchedEl)) {
       var syncEdSched = function () {
-        var hasVal = Boolean((edSchedDateEl && edSchedDateEl.value) || (edSchedEl && edSchedEl.value));
-        clearEdSchedBtn.style.display = hasVal ? '' : 'none';
+        clearEdSchedBtn.hidden = !((edSchedDateEl && edSchedDateEl.value) || (edSchedEl && edSchedEl.value));
       };
       if (edSchedDateEl) {
         edSchedDateEl.addEventListener('input', syncEdSched);
@@ -1124,7 +1423,7 @@ window.AppViews.Orders = (function () {
       if (edSchedEl) {
         var onEdTimeChange = function () {
           if (edSchedEl.value && edSchedDateEl && !edSchedDateEl.value) {
-            edSchedDateEl.value = window.AppUtils.todayIso();
+            edSchedDateEl.value = utils.todayIso();
           }
           syncEdSched();
         };
@@ -1158,29 +1457,12 @@ window.AppViews.Orders = (function () {
         if (edShipper) {
           patch.shipperId = edShipper.value;
         }
+        var edPickup = root.querySelector('#ed-pickup');
+        if (edPickup) {
+          patch.pickupPoint = edPickup.value;
+        }
         window.AppStore.updateOrderDetails(editingOrderId, patch);
         editingOrderId = null;
-      });
-    }
-
-    // Resizable divider
-    var divider = root.querySelector('#order-divider');
-    var shell = root.querySelector('.order-shell');
-    if (divider && shell) {
-      divider.addEventListener('mousedown', function (e) {
-        e.preventDefault();
-        var rect = shell.getBoundingClientRect();
-        var onMove = function (ev) {
-          var pct = ((ev.clientX - rect.left) / rect.width) * 100;
-          splitLeftPct = Math.max(40, Math.min(70, Math.round(pct)));
-          shell.style.setProperty('--split-left', splitLeftPct + '%');
-        };
-        var onUp = function () {
-          window.removeEventListener('mousemove', onMove);
-          window.removeEventListener('mouseup', onUp);
-        };
-        window.addEventListener('mousemove', onMove);
-        window.addEventListener('mouseup', onUp);
       });
     }
   }
