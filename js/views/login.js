@@ -66,7 +66,7 @@ window.AppViews.Login = (function () {
       '<div class="login-page">' +
       '<div class="login-card">' +
       '<div class="login-brand">' +
-      '<div class="brand-mark">' + ic('cart', 'icon-lg') + '</div>' +
+      '<div class="brand-mark brand-mark-logo"><img class="brand-mark-img" src="./assets/logo.svg?v=1" alt="BaBayBite" /></div>' +
       '<h1 class="login-title">' + esc(state.brandName) + '</h1>' +
       '<p class="login-sub">Phiên bản ' + esc(state.version) + ' · Nhập tên đăng nhập và mã PIN</p>' +
       '</div>' +
@@ -84,15 +84,6 @@ window.AppViews.Login = (function () {
       '<p class="muted" style="margin:16px 0 0;font-size:12px;text-align:center">' +
       'Mỗi thành viên có 1 mã PIN riêng do quản trị cấp. Quên PIN liên hệ Trưởng ca hoặc Admin.' +
       '</p>' +
-      '<div class="demo-accounts">' +
-      '<div class="demo-accounts-title">Đăng nhập nhanh tài khoản mẫu</div>' +
-      '<div class="demo-accounts-row">' +
-      '<button type="button" class="chip chip-sm" data-demo-user="thao" data-demo-pin="1234">Admin (thao · 1234)</button>' +
-      '<button type="button" class="chip chip-sm" data-demo-user="khanh" data-demo-pin="1111">Trực đơn (khanh · 1111)</button>' +
-      '<button type="button" class="chip chip-sm" data-demo-user="minh" data-demo-pin="1111">Shipper (minh · 1111)</button>' +
-      '<button type="button" class="chip chip-sm" data-demo-user="an" data-demo-pin="1111">Trưởng ca (an · 1111)</button>' +
-      '</div>' +
-      '</div>' +
       '</div>' +
       '</div>'
     );
@@ -126,14 +117,6 @@ window.AppViews.Login = (function () {
         } else {
           appendDigit(k);
         }
-      });
-    });
-
-    root.querySelectorAll('[data-demo-user]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        username = btn.getAttribute('data-demo-user');
-        pin = btn.getAttribute('data-demo-pin');
-        tryLogin();
       });
     });
   }
