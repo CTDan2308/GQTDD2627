@@ -172,8 +172,9 @@ window.AppMain = (function () {
       '<div class="sidebar-backdrop" id="sb-backdrop"></div>' +
       '<aside class="sidebar" id="app-sidebar">' +
       '<div class="sidebar-brand">' +
-      '<div class="brand-mark brand-mark-sm">' + ic('cart') + '</div>' +
+      '<div class="brand-mark brand-mark-sm brand-mark-logo"><img class="brand-mark-img" src="./assets/logo.svg?v=1" alt="BaBayBite" /></div>' +
       '<div><div class="sidebar-brand-name" id="shell-brand-name"></div><div class="sidebar-brand-ver" id="shell-brand-ver"></div></div>' +
+      '<button type="button" class="btn btn-sm btn-secondary sidebar-menu-btn" id="close-menu" aria-label="Đóng menu">' + ic('menu') + '</button>' +
       '</div>' +
 
       '<div class="sidebar-user">' +
@@ -214,6 +215,12 @@ window.AppMain = (function () {
     if (openMenu) {
       openMenu.addEventListener('click', function () {
         setMobileMenu(true);
+      });
+    }
+    var closeMenu = rootEl.querySelector('#close-menu');
+    if (closeMenu) {
+      closeMenu.addEventListener('click', function () {
+        setMobileMenu(false);
       });
     }
     var backdrop = rootEl.querySelector('#sb-backdrop');

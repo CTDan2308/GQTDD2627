@@ -38,6 +38,15 @@ window.AppUtils = (function () {
     return parts[2] + '/' + parts[1] + '/' + parts[0];
   }
 
+  function formatScheduledLabel(scheduledDate, scheduledTime) {
+    var d = String(scheduledDate || '').trim();
+    var t = String(scheduledTime || '').trim();
+    if (d && t) return t + ' · ' + formatDateVi(d);
+    if (d) return formatDateVi(d);
+    if (t) return t;
+    return '';
+  }
+
   function nowTimeStr() {
     var d = new Date();
     return (
@@ -399,6 +408,7 @@ window.AppUtils = (function () {
     todayIso: todayIso,
     addDaysIso: addDaysIso,
     formatDateVi: formatDateVi,
+    formatScheduledLabel: formatScheduledLabel,
     nowTimeStr: nowTimeStr,
     initials: initials,
     shortName: shortName,

@@ -63,6 +63,12 @@ async function onShiftStaffIds(roles: string[]): Promise<string[]> {
   return [...new Set(roles.flatMap((r) => slot[r] || []))] as string[];
 }
 
+// "15:30 · 19/12" (ngày chỉ hiện khi có ngày hẹn).
+function when(o: Record<string, any>) {
+  const d = String(o.scheduled_date || '').split('-');
+  return [o.scheduled_time, d.length === 3 ? d[2] + '/' + d[1] : ''].filter(Boolean).join(' · ');
+}
+
 function describe(o: Record<string, any>) {
   const where = o.order_type === 'ship' ? 'Giao: ' + (o.address || '(chưa có địa chỉ)') : 'Nhận tại quầy';
   return [o.customer_name, where, o.customer_phone].filter(Boolean).join(' · ');
@@ -77,7 +83,7 @@ async function plan(type: string, num: number) {
   if (type === 'new') {
     staffIds = (await onShiftStaffIds(['truong_ca', 'truc_don'])).filter((s) => s !== o.created_by);
     if (o.shipper_id) staffIds.push(o.shipper_id);
-    title = 'Đơn mới ' + id + (o.scheduled_time ? ' · hẹn ' + o.scheduled_time : '');
+    title = 'Đơn mới ' + id + (when(o) ? ' · hẹn ' + when(o) : '');
   } else if (type === 'assigned') {
     if (DONE.includes(o.status) || !o.shipper_id) return null;
     staffIds = [o.shipper_id];
@@ -85,7 +91,7 @@ async function plan(type: string, num: number) {
   } else if (type === 'remind') {
     if (DONE.includes(o.status)) return null;
     staffIds = o.shipper_id ? [o.shipper_id] : await onShiftStaffIds(['truong_ca', 'truc_don']);
-    title = 'Còn 30 phút: ' + id + ' hẹn ' + o.scheduled_time;
+    title = 'Còn 30 phút: ' + id + ' hẹn ' + when(o);
   } else return null;
 
   let { data: staff } = await sb.from('staff').select('id,auth_id,is_admin').eq('active', true);

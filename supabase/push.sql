@@ -131,7 +131,7 @@ create trigger orders_push
 create or replace function public.orders_remind_reset_trg()
 returns trigger language plpgsql set search_path = public as $$
 begin
-  if new.scheduled_time is distinct from old.scheduled_time then
+  if new.scheduled_time is distinct from old.scheduled_time or new.scheduled_date is distinct from old.scheduled_date then
     new.reminded_at := null;
   end if;
   return new;
@@ -139,10 +139,11 @@ end $$;
 
 drop trigger if exists orders_remind_reset on public.orders;
 create trigger orders_remind_reset
-  before update of scheduled_time on public.orders
+  before update of scheduled_time, scheduled_date on public.orders
   for each row execute function public.orders_remind_reset_trg();
 
 -- Mỗi phút: nhắc các đơn có giờ hẹn trong 30 phút tới (giờ Việt Nam), mỗi đơn 1 lần.
+-- Ngày hẹn rỗng thì tính theo ngày tạo đơn.
 create or replace function public.push_remind_due()
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -152,9 +153,9 @@ begin
     update public.orders set reminded_at = now()
     where reminded_at is null
       and status not in ('completed', 'returned', 'cancelled')
-      and date ~ '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'
+      and coalesce(nullif(scheduled_date, ''), date) ~ '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'
       and scheduled_time ~ '^([01]\d|2[0-3]):[0-5]\d$'
-      and ((date || ' ' || scheduled_time)::timestamp at time zone 'Asia/Ho_Chi_Minh')
+      and ((coalesce(nullif(scheduled_date, ''), date) || ' ' || scheduled_time)::timestamp at time zone 'Asia/Ho_Chi_Minh')
           between now() and now() + interval '30 minutes'
     returning num
   loop

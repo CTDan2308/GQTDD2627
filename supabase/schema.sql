@@ -48,6 +48,7 @@ create table if not exists public.orders (
   address         text not null default '',
   pickup_point    text not null default '',
   ship_fee        integer not null default 0,
+  scheduled_date  text not null default '',
   scheduled_time  text not null default '',
   status          text not null,
   payment_method  text not null default 'vietqr',
@@ -65,6 +66,8 @@ create table if not exists public.orders (
 create index if not exists orders_date_idx on public.orders (date);
 -- Combo áp lúc tạo đơn (bản main 17/12). Thêm cho database đã tạo trước đó.
 alter table public.orders add column if not exists applied_combos jsonb;
+-- Ngày hẹn giao (bản main 18/12); rỗng = cùng ngày tạo đơn.
+alter table public.orders add column if not exists scheduled_date text not null default '';
 
 -- Cấu hình ít thay đổi: brandName, categories, pickupPoints, quickLocations, shipZones, shifts, settings,
 -- và lịch ca theo ngày với key 'schedule:YYYY-MM-DD'.

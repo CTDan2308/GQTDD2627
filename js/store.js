@@ -3,7 +3,7 @@ window.AppStore = (function () {
   // dữ liệu chỉ mở cho thành viên đang hoạt động đã đăng nhập (xem supabase/schema.sql).
   var SUPABASE_URL = 'https://cexrveprktwhpmmholpf.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_kvqxG-s_vgg6v6Xnphd2gw_Azr35_4z';
-  var VERSION = '3.1.0';
+  var VERSION = '3.2.0';
   var SESSION_KEY = 'gqtdd_pos_session_v2';
   var TABLES = ['orders', 'products', 'staff', 'config', 'logs'];
   var ROW_TABLES = ['staff', 'products']; // state[t] là mảng object có khoá id, ghi theo diff từng cột
@@ -626,10 +626,18 @@ window.AppStore = (function () {
       ? state.staff.find(function (s) { return s.id === assignedShipperId; })
       : null;
 
+    var scheduledDate = String(payload.scheduledDate || '').trim();
+    var scheduledTime = String(payload.scheduledTime || '').trim();
+    var hasSchedule = Boolean(scheduledDate || scheduledTime);
+
     var initialStatus = 'waiting_shipper';
-    if (payload.scheduledTime) initialStatus = 'scheduled';
-    else if (payload.orderType === 'pickup') initialStatus = 'counter_ready';
-    else if (assignedShipperId) initialStatus = 'delivering';
+    if (hasSchedule) {
+      initialStatus = 'scheduled';
+    } else if (payload.orderType === 'pickup') {
+      initialStatus = 'counter_ready';
+    } else if (assignedShipperId) {
+      initialStatus = 'delivering';
+    }
 
     var newOrder = {
       date: utils.todayIso(),
@@ -640,7 +648,8 @@ window.AppStore = (function () {
       address: payload.address || '',
       pickupPoint: payload.pickupPoint || '',
       shipFee: payload.orderType === 'ship' ? Number(payload.shipFee) || 0 : 0,
-      scheduledTime: payload.scheduledTime || '',
+      scheduledDate: scheduledDate,
+      scheduledTime: scheduledTime,
       status: initialStatus,
       paymentMethod: 'vietqr',
       isPaid: Boolean(payload.isPaid),
@@ -682,7 +691,7 @@ window.AppStore = (function () {
           : initialStatus === 'waiting_shipper'
             ? 'chờ Trực đơn phân công Shipper'
             : initialStatus === 'scheduled'
-              ? 'lưu vào Đặt trước (' + created.scheduledTime + ')'
+              ? 'lưu vào Đặt trước (' + utils.formatScheduledLabel(created.scheduledDate, created.scheduledTime) + ')'
               : 'chờ khách nhận tại quầy';
       var onBehalf = user && creatorStaff && user.id !== creatorStaff.id ? ' · nhập bởi ' + user.name : '';
       addLog(actor, 'Tạo đơn ' + created.id + ' (' + destText + ', VietQR)' + comboText + onBehalf).then(function () {});

@@ -104,7 +104,7 @@ window.AppViews.Login = (function () {
       '<div class="login-page">' +
       '<div class="login-card">' +
       '<div class="login-brand">' +
-      '<div class="brand-mark">' + ic('cart', 'icon-lg') + '</div>' +
+      '<div class="brand-mark brand-mark-logo"><img class="brand-mark-img" src="./assets/logo.svg?v=1" alt="BaBayBite" /></div>' +
       '<h1 class="login-title">' + esc(state.brandName) + '</h1>' +
       '<p class="login-sub">Phiên bản ' + esc(state.version) + ' · Nhập tên đăng nhập và mã PIN</p>' +
       '</div>' +
