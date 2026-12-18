@@ -73,6 +73,13 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Thang chữ 5 bậc — chỉ dùng các bậc này */
+  --fs-xs: 12px; /* meta, nhãn phụ */
+  --fs-sm: 14px; /* nội dung phụ, nhãn ô */
+  --fs-md: 16px; /* nội dung chính, input */
+  --fs-lg: 20px; /* tiêu đề khối, tổng tiền */
+  --fs-xl: 24px; /* tiêu đề trang, con số chính */
 }
 
 *,
@@ -96,7 +103,7 @@ body {
   background: var(--bg);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -116,6 +123,12 @@ button {
   border: none;
   background: none;
   touch-action: manipulation;
+}
+
+/* Thang độ đậm: 700 chỉ dành cho 1 con số chính mỗi màn */
+b,
+strong {
+  font-weight: 600;
 }
 
 :focus-visible {
@@ -179,10 +192,14 @@ button {
 }
 
 .card-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  margin: 0 0 12px;
+  font-size: var(--fs-md);
+  font-weight: 600;
   color: var(--text-primary);
+}
+
+.card-head .card-title {
+  margin: 0;
 }
 
 .lane .card-compact:hover,
@@ -224,7 +241,7 @@ button {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1;
   white-space: nowrap;
   user-select: none;
@@ -243,14 +260,14 @@ button {
 .btn-sm {
   height: 32px;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   border-radius: var(--radius-sm);
 }
 
 .btn-lg {
   height: 52px;
   padding: 0 20px;
-  font-size: 16px;
+  font-size: var(--fs-md);
   border-radius: 12px;
 }
 
@@ -313,6 +330,12 @@ button {
   background: var(--surface);
   border-color: var(--border-strong);
   color: var(--text-primary);
+}
+
+.btn-secondary,
+.btn-soft,
+.btn-ghost {
+  font-weight: 500;
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -398,7 +421,7 @@ button {
 }
 
 .field-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -458,7 +481,7 @@ button {
   min-height: 32px;
   height: 32px;
   padding: 0 10px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   border-radius: var(--radius-sm);
 }
 
@@ -477,7 +500,7 @@ button {
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   border: 1px solid var(--border);
   background: var(--surface-raised);
@@ -534,7 +557,7 @@ button.badge:hover {
   border-radius: 10px;
   background: var(--accent);
   color: #ffffff;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   display: inline-grid;
@@ -557,7 +580,7 @@ button.badge:hover {
   height: 32px;
   padding: 0 12px;
   border-radius: 16px;
-  font-size: 13px;
+  font-size: var(--fs-xs);
   background: var(--surface-raised);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -604,7 +627,8 @@ button.badge:hover {
 .seg > .seg-item {
   padding: 0 14px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
@@ -618,9 +642,27 @@ button.badge:hover {
 
 .seg > .active {
   background: var(--surface);
-  color: var(--accent-ink);
+  color: var(--text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.04);
+}
+
+/* Seg lồng trong thẻ: nhẹ hơn seg cấp trang (36px, chữ đang chọn 500) */
+.seg.seg-sm {
+  height: 36px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.seg-sm > button,
+.seg-sm > .seg-item {
+  padding: 0 12px;
+  border-radius: 6px;
+}
+
+.seg-sm > .active {
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--border);
 }
 
 .chip {
@@ -630,16 +672,16 @@ button.badge:hover {
   height: 32px;
   padding: 0 12px;
   border-radius: 16px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  border: 1px solid transparent;
   color: var(--text-secondary);
   transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 120ms var(--ease);
 }
 
 .chip:hover {
-  border-color: #b9bfc9;
+  background: #eceef2;
   color: var(--text-primary);
 }
 
@@ -651,21 +693,18 @@ button.badge:hover {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-ink);
-  font-weight: 600;
 }
 
 .chip-sm {
   height: 28px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   border-radius: 14px;
 }
 
 /* Chip có avatar: <span class="chip chip-avatar"><span class="avatar avatar-sm role-shipper">AN</span>An</span> */
 .chip-avatar {
   padding-left: 3px;
-  background: var(--surface-raised);
-  border-color: var(--border);
   color: var(--text-primary);
 }
 
@@ -677,7 +716,7 @@ button.badge:hover {
   background: var(--surface-raised);
   color: var(--text-secondary);
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -687,19 +726,19 @@ button.badge:hover {
 .avatar-sm {
   width: 24px;
   height: 24px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .avatar-md {
   width: 36px;
   height: 36px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .avatar-lg {
   width: 44px;
   height: 44px;
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 
 .avatar.role-admin { background: var(--role-admin-soft); color: var(--role-admin); }
@@ -718,7 +757,7 @@ button.badge:hover {
   display: inline-flex;
   align-items: center;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   padding: 2px 6px;
   border-radius: 6px;
@@ -800,7 +839,7 @@ button.badge:hover {
 
 .login-title {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   line-height: 1.15;
   color: var(--accent);
@@ -808,7 +847,7 @@ button.badge:hover {
 
 .login-sub {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 
@@ -858,7 +897,7 @@ button.badge:hover {
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 16px;
+  font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text-primary);
   display: flex;
@@ -878,7 +917,7 @@ button.badge:hover {
 }
 
 .key-btn-muted {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   background: var(--surface-subtle);
 }
@@ -890,7 +929,7 @@ button.badge:hover {
 }
 
 .demo-accounts-title {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   margin-bottom: 8px;
   text-align: center;
@@ -945,14 +984,14 @@ button.badge:hover {
 }
 
 .sidebar-brand-name {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: 600;
   line-height: 1.2;
   color: var(--accent);
 }
 
 .sidebar-brand-ver {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 
@@ -971,7 +1010,7 @@ button.badge:hover {
 }
 
 .sidebar-user-name {
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.3;
   color: var(--text-primary);
@@ -981,7 +1020,7 @@ button.badge:hover {
 }
 
 .sidebar-user-role {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -992,7 +1031,7 @@ button.badge:hover {
   border-radius: var(--radius-md);
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-size: 13px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -1012,7 +1051,7 @@ button.badge:hover {
 }
 
 .nav-group {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   padding: 12px 12px 6px;
 }
@@ -1029,7 +1068,7 @@ button.badge:hover {
   align-items: center;
   gap: 12px;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   text-align: left;
   width: 100%;
@@ -1073,7 +1112,7 @@ button.badge:hover {
   border-radius: 10px;
   background: var(--accent);
   color: #ffffff;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   display: inline-grid;
@@ -1124,10 +1163,18 @@ button.badge:hover {
   flex: 1;
 }
 
+.topbar-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .topbar-title {
+  min-width: 0;
   margin: 0;
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--fs-lg);
+  font-weight: 600;
   line-height: 1.25;
   color: var(--text-primary);
   white-space: nowrap;
@@ -1136,7 +1183,7 @@ button.badge:hover {
 }
 
 .topbar-sub {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1159,8 +1206,70 @@ button.badge:hover {
   display: none;
 }
 
+/* Trạng thái kết nối: chấm 8px cạnh tiêu đề; ::before nới vùng bấm lên 44px */
 .topbar-sync-btn {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.topbar-sync-btn::before {
+  content: '';
+  position: absolute;
+  inset: -12px -18px;
+}
+
+.topbar-sync-btn:hover {
+  color: var(--text-secondary);
+}
+
+.topbar-sync-btn.sync-live .status-dot { color: var(--green); }
+.topbar-sync-btn.sync-wait .status-dot { color: var(--amber); }
+.topbar-sync-btn.sync-error .status-dot { color: var(--red); }
+.topbar-sync-btn.sync-error { color: var(--red-ink); }
+
+.topbar-clock {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+/* Nút icon trên topbar: nền trong suốt, icon 20px màu nhạt; trạng thái bật chỉ thể hiện bằng icon */
+.topbar .icon-btn {
+  width: 40px;
+  height: 40px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.topbar .icon-btn .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.topbar .icon-btn:hover {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.topbar .icon-btn.is-on {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.topbar .chat-topbar-btn .count-badge {
+  top: 4px;
+  right: auto;
+  left: calc(50% + 2px);
+  min-width: 12px;
+  padding: 0 3px;
 }
 
 .page-content {
@@ -1244,7 +1353,7 @@ button.badge:hover {
 }
 
 .stat-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   display: flex;
   align-items: center;
@@ -1257,7 +1366,7 @@ button.badge:hover {
 }
 
 .stat-value {
-  font-size: 26px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   line-height: 1.15;
   color: var(--text-primary);
@@ -1265,7 +1374,7 @@ button.badge:hover {
 }
 
 .stat-meta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 
@@ -1298,7 +1407,7 @@ button.badge:hover {
 }
 
 .bar-val {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-family: var(--font-mono);
   color: var(--text-muted);
   transition: color 150ms var(--ease);
@@ -1333,7 +1442,7 @@ button.badge:hover {
 }
 
 .bar-lbl {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-family: var(--font-mono);
   color: var(--text-muted);
   padding: 4px 0;
@@ -1374,7 +1483,7 @@ button.badge:hover {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 th {
@@ -1452,7 +1561,7 @@ tbody tr:hover {
 }
 
 .sched-sub-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-muted);
   line-height: 1.2;
@@ -1554,8 +1663,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .product-name {
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 500;
+  font-size: var(--fs-sm);
   color: var(--text-primary);
   line-height: 1.35;
   transition: color 160ms var(--ease);
@@ -1563,8 +1672,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .product-price {
   font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--accent-hover);
   transition: color 160ms var(--ease);
@@ -1596,7 +1705,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .stepper span {
   min-width: 28px;
   text-align: center;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-family: var(--font-mono);
 }
 
@@ -1629,7 +1738,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 5px;
   color: var(--accent-hover);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .assign-shipper-bar .select {
@@ -1701,8 +1810,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .lane-title {
   font-family: var(--font-sans);
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: var(--fs-md);
 }
 
 /* Leaderboard Podium */
@@ -1785,8 +1894,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .modal-title {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--fs-lg);
+  font-weight: 600;
 }
 
 .toast-stack {
@@ -1804,7 +1913,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: var(--radius-md);
   background: var(--ink);
   color: #ffffff;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   box-shadow: var(--shadow-md);
   display: flex;
   align-items: center;
@@ -1871,26 +1980,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .secondary {
   color: var(--text-secondary);
-}
-
-/* Off-shift Screen */
-.offshift-wrap {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.offshift-card {
-  width: 100%;
-  max-width: 440px;
-  padding: 28px 24px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
 }
 
 @media (max-width: 1120px) {
@@ -1976,8 +2065,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .sidebar-menu-btn {
     margin-left: auto;
   }
-  .topbar-title {
-    font-size: 16px;
+  .topbar-right {
+    gap: 0;
+  }
+  .topbar .icon-btn {
+    width: 44px;
+    height: 44px;
   }
   .topbar-sub,
   .topbar-clock {
@@ -1998,10 +2091,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     gap: 4px;
   }
   .stat-label {
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
   .stat-value {
-    font-size: 20px;
+    font-size: var(--fs-lg);
   }
   .search-wrap,
   .search-input {
@@ -2011,7 +2104,23 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    padding-top: 7px;
+    margin-top: -7px;
     padding-bottom: 10px;
+  }
+  /* Hàng chip cuộn ngang: chừa 7px trên/dưới để vùng bấm ::before của chip không bị cắt */
+  .chip-scroll {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding-block: 7px;
+    margin-block: -7px;
+  }
+  .chip-scroll > .chip {
+    flex: none;
   }
   .subtabs .chip {
     flex-shrink: 0;
@@ -2037,7 +2146,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   th,
   td {
     padding: 8px 10px;
-    font-size: 12px;
+  }
+  th {
+    font-size: var(--fs-xs);
   }
 
   /* Chạm tay: tối thiểu 44px (chip dày đặc 40px) */
@@ -2054,13 +2165,39 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     width: 44px;
     height: 44px;
   }
+  /* Chip: nhìn 32px, vùng bấm 44px nhờ ::before tràn 6px trên/dưới (không chiếm thêm chỗ) */
   .chip,
   .chip-sm {
-    min-height: 40px;
+    position: relative;
+  }
+  .chip-sm {
+    height: 32px;
+    padding: 0 12px;
+    font-size: var(--fs-sm);
+  }
+  .chip::before {
+    content: '';
+    position: absolute;
+    inset: -7px 0;
+  }
+  .seg {
+    height: auto;
   }
   .seg > button,
   .seg > .seg-item {
     min-height: 44px;
+  }
+  /* Seg nhỏ: nhìn 36px, vùng bấm 44px */
+  .seg-sm > button,
+  .seg-sm > .seg-item {
+    position: relative;
+    min-height: 32px;
+  }
+  .seg-sm > button::before,
+  .seg-sm > .seg-item::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
   }
   .nav-item {
     height: 44px;
@@ -2085,7 +2222,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   input,
   select,
   textarea {
-    font-size: 16px;
+    font-size: var(--fs-md);
   }
   .input,
   .select,
@@ -2103,10 +2240,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .topbar-sync-label {
     display: none;
   }
-  .topbar-sync-btn {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
+  .topbar-sync-btn.sync-error .topbar-sync-label {
+    display: inline;
   }
 }
 
@@ -2126,10 +2261,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     gap: 8px;
   }
   .product-name {
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .product-price {
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .assign-shipper-bar {
     flex-direction: column;
@@ -2144,16 +2279,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .payment-box .btn {
     width: 100%;
   }
-  .offshift-card {
-    padding: 22px 16px;
-  }
-  .offshift-card .row-gap {
-    width: 100%;
-    flex-direction: column;
-  }
-  .offshift-card .btn {
-    width: 100%;
-  }
 }
 
 .combo-hint-bar {
@@ -2165,7 +2290,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: var(--radius-md);
   background: var(--surface-subtle);
   border: 1px dashed var(--border-strong);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .combo-hint-title {
@@ -2203,7 +2328,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .combo-applied-title {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--green);
 }
@@ -2213,7 +2338,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   padding-top: 6px;
   border-top: 1px dashed var(--green-border);
 }
@@ -2228,7 +2353,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .combo-tag {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--green);
 }
 
@@ -2237,8 +2362,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -2384,7 +2509,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .schedule-save-hint {
-  font-size: 13px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 
@@ -2497,11 +2622,11 @@ tr.kpi-staff-row.is-selected td {
 .welcome-backdrop { position: fixed; inset: 0; z-index: 9000; background: rgba(17, 24, 39, 0.45); display: grid; place-items: center; padding: 24px; animation: welcome-fade 0.24s var(--ease); }
 .welcome-card { width: min(360px, 100%); background: var(--surface); border-radius: 20px; padding: 28px 24px 20px; text-align: center; box-shadow: var(--shadow-md); animation: welcome-rise 0.36s var(--ease); }
 .welcome-logo { width: 64px; height: 64px; border-radius: 18px; margin-bottom: 12px; }
-.welcome-hello { font-size: 15px; color: var(--text-secondary); }
-.welcome-name { font-size: 24px; font-weight: 700; margin-top: 2px; }
-.welcome-meta { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: 13px; font-weight: 600; }
+.welcome-hello { font-size: var(--fs-sm); color: var(--text-secondary); }
+.welcome-name { font-size: var(--fs-xl); font-weight: 700; margin-top: 2px; }
+.welcome-meta { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-xs); font-weight: 500; }
 .welcome-meta:empty { display: none; }
-.welcome-quote { margin: 16px 0 20px; font-size: 15px; line-height: 1.55; color: var(--text-primary); }
+.welcome-quote { margin: 16px 0 20px; font-size: var(--fs-md); line-height: 1.55; color: var(--text-primary); }
 .welcome-leave { opacity: 0; transition: opacity 0.2s var(--ease); }
 @keyframes welcome-fade { from { opacity: 0; } }
 @keyframes welcome-rise { from { opacity: 0; transform: translateY(12px) scale(0.98); } }

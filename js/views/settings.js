@@ -13,6 +13,9 @@ window.AppViews.Settings = (function () {
   var shiftTimeEdits = {};
   var scrollMemo = {};
   var forceCenterStrip = false;
+  var shiftOpen = {}; // điện thoại: ca nào đang mở (id → bool); chưa có thì theo mặc định
+  var staffMenuId = null; // điện thoại: thành viên đang mở menu "⋯"
+  var addStaffOpen = false; // điện thoại: form thêm thành viên đang mở
 
   var ROLES = [
     { key: 'truong_ca', label: 'Trưởng ca', lower: 'trưởng ca' },
@@ -32,6 +35,8 @@ window.AppViews.Settings = (function () {
     return '<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg></span>';
   }
   var ICON_COPY = svgIcon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>');
+  var ICON_MORE = svgIcon('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>');
+  var ICON_CHEV = svgIcon('<path d="m6 9 6 6 6-6"/>');
   var ICON_ALERT = svgIcon('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>');
 
   function weekdayOf(iso) {
@@ -217,15 +222,45 @@ window.AppViews.Settings = (function () {
       })
       .join('');
 
+    // Điện thoại: mỗi người một dòng + nút "⋯" mở khay thao tác (cùng data-* với bảng nên dùng chung handler).
+    var list = state.staff
+      .map(function (s) {
+        var tint = !s.active ? 'role-off' : s.isAdmin ? 'role-admin' : '';
+        return (
+          '<li class="st-row">' +
+          '<span class="avatar avatar-md ' + tint + '">' + esc(window.AppUtils.initials(s.name)) + '</span>' +
+          '<span class="st-row-t"><span class="st-row-n">' + esc(s.name) + '</span>' +
+          '<span class="st-row-s">@' + esc(s.username) + ' · ' + (s.isAdmin ? 'Admin' : 'Thành viên') +
+          (s.active ? '' : ' · <span class="st-off">Đã khoá</span>') + '</span></span>' +
+          '<button type="button" class="st-more" data-staff-menu="' + esc(s.id) + '" aria-haspopup="dialog" aria-label="Thao tác với ' + esc(s.name) + '">' + ICON_MORE + '</button>' +
+          '</li>'
+        );
+      })
+      .join('');
+    var menuSt = staffMenuId && state.staff.find(function (s) { return s.id === staffMenuId; });
+    var menu = menuSt
+      ? '<div class="modal-backdrop st-menu-back" id="st-menu-back">' +
+        '<div class="modal-card st-menu" role="dialog" aria-modal="true" aria-label="' + esc(menuSt.name) + '">' +
+        '<div class="modal-head"><h2 class="modal-title">' + esc(menuSt.name) + '</h2>' +
+        '<button type="button" class="icon-btn" id="st-menu-close" aria-label="Đóng">' + ic('x') + '</button></div>' +
+        '<p class="st-menu-meta">@' + esc(menuSt.username) + ' · Telegram: ' + (menuSt.tgChatId ? '<span class="mono">' + esc(menuSt.tgChatId) + '</span>' : 'chưa có') + '</p>' +
+        '<button type="button" class="st-mi" data-set-pin="' + esc(menuSt.id) + '">Đổi PIN</button>' +
+        '<button type="button" class="st-mi" data-toggle-admin="' + esc(menuSt.id) + '">' + (menuSt.isAdmin ? 'Bỏ quyền Admin' : 'Cấp quyền Admin') + '</button>' +
+        '<button type="button" class="st-mi" data-toggle-active="' + esc(menuSt.id) + '">' + (menuSt.active ? 'Khoá tài khoản' : 'Mở khoá tài khoản') + '</button>' +
+        '<button type="button" class="st-mi is-red" data-del-staff="' + esc(menuSt.id) + '">Xoá thành viên</button>' +
+        '</div></div>'
+      : '';
+
     return (
-      '<div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">' +
+      '<div class="card card-pad st-add' + (addStaffOpen ? ' is-open' : '') + '" style="display:flex;flex-direction:column;gap:14px">' +
+      '<button type="button" class="btn btn-secondary btn-block st-add-toggle" id="st-add-toggle">' + ic('plus') + ' Thêm thành viên</button>' +
       '<strong>Thêm thành viên mới</strong>' +
       '<div class="grid-4">' +
       '<input id="ns-name" class="input" placeholder="Họ và tên" />' +
       '<input id="ns-user" class="input" placeholder="Tên đăng nhập (vd: hoa)" />' +
       '<input id="ns-pin" class="input mono" maxlength="4" inputmode="numeric" placeholder="PIN 4 số" />' +
       '<div class="row-gap">' +
-      '<label class="row-gap" style="font-size:13px"><input type="checkbox" id="ns-admin" /> Admin</label>' +
+      '<label class="row-gap" style="font-size:14px"><input type="checkbox" id="ns-admin" /> Admin</label>' +
       '<button type="button" class="btn btn-primary" id="add-staff-btn" style="flex:1">' + ic('plus') + ' Thêm</button>' +
       '</div>' +
       '</div>' +
@@ -233,11 +268,13 @@ window.AppViews.Settings = (function () {
 
       '<div class="card card-pad">' +
       '<strong style="display:block;margin-bottom:12px">Danh sách nhân sự (' + state.staff.length + ')</strong>' +
-      '<div class="table-wrap"><table>' +
+      '<div class="table-wrap st-table"><table>' +
       '<thead><tr><th>Thành viên</th><th>PIN</th><th>Quyền</th><th>Telegram Chat ID</th><th>Trạng thái</th><th></th></tr></thead>' +
       '<tbody>' + rows + '</tbody>' +
       '</table></div>' +
-      '</div>'
+      '<ul class="st-list">' + list + '</ul>' +
+      '</div>' +
+      menu
     );
   }
 
@@ -432,9 +469,21 @@ window.AppViews.Settings = (function () {
       state.shifts
         .map(function (sh) {
           var isNow = sh.id === nowShId;
+          var slot = slotOf(dayMap, sh.id);
+          var miss = ROLES.filter(function (r) { return !(slot[r.key] || []).length; }).length;
+          // Điện thoại: ca đang diễn ra mở sẵn; khi sửa thì ca còn thiếu cũng mở; còn lại gập một dòng.
+          var open = Object.prototype.hasOwnProperty.call(shiftOpen, sh.id)
+            ? shiftOpen[sh.id]
+            : isNow || (editing && miss > 0) || (!nowShId && sh === state.shifts[0]);
+          var sum = miss ? '<span class="sch-sum is-warn">thiếu ' + miss + '</span>' : '<span class="sch-sum">đủ ' + ROLES.length + '/' + ROLES.length + '</span>';
           return (
-            '<section class="sch-shift' + (isNow ? ' is-now' : '') + '" aria-label="' + esc(sh.name) + '">' +
+            '<section class="sch-shift' + (isNow ? ' is-now' : '') + (open ? '' : ' is-collapsed') + '" aria-label="' + esc(sh.name) + '">' +
             '<header class="sch-shead"><b>' + esc(sh.name) + (isNow ? ' · đang diễn ra' : '') + '</b><span class="num">' + esc(sh.start) + '–' + esc(sh.end) + '</span></header>' +
+            '<button type="button" class="sch-stog" data-sh-toggle="' + esc(sh.id) + '" aria-expanded="' + open + '">' +
+            '<span class="sch-stog-t"><b>' + esc(sh.name) + '</b><span class="num">' + esc(sh.start) + '–' + esc(sh.end) + '</span>' +
+            (isNow ? '<span class="sch-live">Đang diễn ra</span>' : '') + '</span>' +
+            sum + ICON_CHEV +
+            '</button>' +
             ROLES.map(function (r) { return renderCell(sh, r, isNow); }).join('') +
             '</section>'
           );
@@ -829,6 +878,7 @@ window.AppViews.Settings = (function () {
     root.querySelectorAll('[data-day]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         scheduleDate = btn.getAttribute('data-day');
+        shiftOpen = {};
         picker = null;
         window.AppMain.render();
       });
@@ -843,11 +893,19 @@ window.AppViews.Settings = (function () {
       schDate.addEventListener('change', function (e) {
         if (!e.target.value) return;
         scheduleDate = e.target.value;
+        shiftOpen = {};
         forceCenterStrip = true;
         picker = null;
         window.AppMain.render();
       });
     }
+
+    root.querySelectorAll('[data-sh-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        shiftOpen[btn.getAttribute('data-sh-toggle')] = btn.getAttribute('aria-expanded') !== 'true';
+        window.AppMain.render();
+      });
+    });
 
     var editBtn = root.querySelector('#sch-edit-btn');
     var startEdit = function () {
@@ -1035,6 +1093,7 @@ window.AppViews.Settings = (function () {
       btn.addEventListener('click', function () {
         subTab = btn.getAttribute('data-stab');
         picker = null;
+        staffMenuId = null;
         scrollMemo.tabs = null; // căn mục vừa chọn vào giữa thanh
         window.AppMain.render();
       });
@@ -1065,6 +1124,37 @@ window.AppViews.Settings = (function () {
         }).catch(function (err) {
           window.AppMain.toast('Không cấp được tài khoản: ' + (err.message || err));
         });
+      });
+    }
+
+    var addToggle = root.querySelector('#st-add-toggle');
+    if (addToggle) {
+      addToggle.addEventListener('click', function () {
+        addStaffOpen = true;
+        window.AppMain.render();
+        var nameInp = document.getElementById('ns-name');
+        if (nameInp) nameInp.focus();
+      });
+    }
+    root.querySelectorAll('[data-staff-menu]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        staffMenuId = btn.getAttribute('data-staff-menu');
+        window.AppMain.render();
+      });
+    });
+    var menuBack = root.querySelector('#st-menu-back');
+    if (menuBack) {
+      var closeMenu = function () {
+        staffMenuId = null;
+        window.AppMain.render();
+      };
+      menuBack.addEventListener('click', function (e) {
+        if (e.target === menuBack) closeMenu();
+      });
+      menuBack.querySelector('#st-menu-close').addEventListener('click', closeMenu);
+      // Đóng khay sau khi chạy thao tác (handler riêng của từng nút gắn bên dưới vẫn chạy trước, vì bubble lên card sau).
+      menuBack.querySelector('.st-menu').addEventListener('click', function (e) {
+        if (e.target.closest('.st-mi')) closeMenu();
       });
     }
 

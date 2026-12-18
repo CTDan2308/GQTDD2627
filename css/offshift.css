@@ -1,0 +1,137 @@
+/* Màn "đang nghỉ ca" (js/views/offshift.js), theo mẫu app năm ngoái */
+.offs-wrap {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #fff1ec;
+}
+.offs-card {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 28px 24px 20px;
+  text-align: center;
+  box-shadow: 0 8px 32px rgba(16, 24, 40, 0.08);
+}
+.offs-emoji {
+  font-size: 64px;
+  line-height: 1;
+  margin-bottom: 12px;
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+}
+.offs-title {
+  margin: 0 0 6px;
+  font-size: var(--fs-xl, 24px);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.offs-sub {
+  margin: 0 0 20px;
+  font-size: var(--fs-sm, 14px);
+  color: var(--text-muted);
+}
+.offs-sub b {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.offs-me {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: var(--surface-raised);
+  border-radius: 12px;
+}
+.offs-avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm, 14px);
+  font-weight: 600;
+}
+.offs-me-text {
+  display: grid;
+  text-align: left;
+}
+.offs-me-text b {
+  font-size: var(--fs-md, 16px);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.offs-me-text small {
+  font-size: var(--fs-xs, 12px);
+  color: var(--text-muted);
+}
+.offs-next {
+  text-align: left;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+.offs-next.is-past,
+.offs-next.is-empty {
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+.offs-next.is-empty {
+  font-size: var(--fs-sm, 14px);
+  color: var(--text-secondary);
+}
+.offs-next-k {
+  font-size: var(--fs-xs, 12px);
+  font-weight: 600;
+  color: var(--accent-ink);
+  margin-bottom: 4px;
+}
+.offs-next.is-past .offs-next-k {
+  color: var(--text-secondary);
+}
+.offs-next-t {
+  font-size: var(--fs-md, 16px);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.offs-next-d,
+.offs-next-r {
+  font-size: var(--fs-sm, 14px);
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.offs-next-r .role-truong-ca { color: var(--role-truong-ca); }
+.offs-next-r .role-truc-don { color: var(--role-truc-don); }
+.offs-next-r .role-shipper { color: var(--role-shipper); }
+.offs-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.offs-actions .btn {
+  flex: 1;
+  max-width: 180px;
+}
+.offs-logout {
+  color: var(--red-ink);
+  border-color: var(--red-border);
+}
+.offs-links {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.offs-foot {
+  margin-top: 12px;
+  font-size: var(--fs-xs, 12px);
+  color: var(--text-muted);
+}
