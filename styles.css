@@ -347,13 +347,24 @@ button {
 .select,
 .textarea {
   width: 100%;
+  min-height: 36px;
   height: 36px;
   padding: 0 12px;
-  background: var(--surface);
+  line-height: 20px;
+  background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--text-primary);
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 150ms var(--ease), transform 140ms var(--ease);
+}
+
+.select {
+  height: auto;
+  min-height: 36px;
+  padding: 7px 12px;
+  line-height: 20px;
+  vertical-align: middle;
+  cursor: pointer;
 }
 
 .textarea {
@@ -367,7 +378,7 @@ button {
 .select:hover,
 .textarea:hover {
   border-color: var(--accent-hover);
-  background: #fff9f5;
+  background-color: #fff9f5;
   box-shadow: 0 3px 0 rgba(199, 61, 34, 0.14), 0 6px 14px rgba(199, 61, 34, 0.10);
 }
 
@@ -380,9 +391,17 @@ button {
 
 .input-sm,
 .select-sm {
+  min-height: 32px;
   height: 32px;
   padding: 0 8px;
   font-size: 13px;
+}
+
+.select-sm {
+  height: auto;
+  min-height: 32px;
+  padding: 5px 10px;
+  line-height: 20px;
 }
 
 /* Badges & Chips */
@@ -557,6 +576,30 @@ button.badge.badge-accent:hover {
   height: 32px;
   border-radius: var(--radius-md);
   margin-bottom: 0;
+}
+
+.brand-mark-logo {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 1px solid rgba(138, 60, 20, 0.16);
+  box-shadow: 0 2px 8px rgba(138, 60, 20, 0.14);
+  flex-shrink: 0;
+}
+
+.brand-mark-sm.brand-mark-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+
+.brand-mark-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .login-title {
@@ -955,9 +998,14 @@ button.badge.badge-accent:hover {
   min-width: 0;
 }
 
-.topbar-menu-btn {
+.topbar-menu-btn,
+.sidebar-menu-btn {
   display: none;
   flex-shrink: 0;
+}
+
+.sidebar-menu-btn {
+  margin-left: auto;
 }
 
 .topbar-title {
@@ -1268,7 +1316,7 @@ tbody tr:hover .badge {
 
 tbody tr:hover .input,
 tbody tr:hover .select {
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text-primary);
 }
 
@@ -1310,21 +1358,38 @@ tbody tr:hover .btn-ghost {
 
 .sched-time-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.sched-input-group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sched-sub-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.2;
 }
 
 .sched-time-row .input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
 }
 
 .sched-clear-btn {
   flex-shrink: 0;
-  padding: 0 8px;
+  height: 36px;
+  padding: 0 9px;
 }
 
-input[type="time"]::-webkit-calendar-picker-indicator {
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: 0.8;
 }
@@ -1908,8 +1973,11 @@ input[type="time"]::-webkit-calendar-picker-indicator {
     padding: 8px 12px;
     gap: 8px;
   }
-  .topbar-menu-btn {
+  .topbar-menu-btn,
+  .sidebar-menu-btn {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 36px;
     height: 36px;
     padding: 0;
@@ -2013,6 +2081,12 @@ input[type="time"]::-webkit-calendar-picker-indicator {
     flex-direction: column;
     align-items: stretch;
   }
+  .sched-time-row {
+    flex-wrap: wrap;
+  }
+  .sched-input-group {
+    min-width: 140px;
+  }
   .payment-box .btn {
     width: 100%;
   }
@@ -2021,10 +2095,21 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   .textarea {
     font-size: 16px;
   }
+  .select {
+    min-height: 38px;
+    padding: 7px 12px;
+    line-height: 22px;
+  }
   .input-sm,
   .select-sm {
     font-size: 14px;
+    min-height: 36px;
     height: 36px;
+  }
+  .select-sm {
+    height: auto;
+    padding: 7px 10px;
+    line-height: 20px;
   }
   .offshift-card {
     padding: 22px 16px;
@@ -2218,7 +2303,7 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 .zone-card .select,
 .zone-card .textarea,
 .zone-card .table-wrap {
-  background: #ffffff;
+  background-color: #ffffff;
 }
 
 .zone-card .table-wrap {
