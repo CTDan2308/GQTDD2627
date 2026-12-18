@@ -198,11 +198,11 @@ window.AppMain = (function () {
       '<div class="main-col">' +
       '<header class="topbar">' +
       '<button type="button" class="icon-btn topbar-menu-btn" id="open-menu" aria-label="Mở menu">' + ic('menu') + '</button>' +
-      '<div class="topbar-heading"><h1 class="topbar-title" id="topbar-title"></h1>' +
+      '<div class="topbar-heading"><div class="topbar-title-row"><h1 class="topbar-title" id="topbar-title"></h1>' +
+      '<button type="button" class="topbar-sync-btn" id="manual-sync-btn"></button></div>' +
       '<div class="topbar-sub" id="topbar-sub"></div></div>' +
       '<div class="topbar-right">' +
       '<span class="pill mono topbar-clock" id="topbar-clock"></span>' +
-      '<button type="button" class="pill topbar-sync-btn" id="manual-sync-btn"></button>' +
       '<button type="button" class="icon-btn chat-topbar-btn" id="open-chat" data-chat-open="" aria-label="Tin nhắn" title="Tin nhắn">' + window.AppChat.icon +
       '<span class="count-badge" data-chat-badge="total" hidden></span></button>' +
       '<button type="button" class="icon-btn" id="toggle-sound" aria-label="Âm thanh"></button>' +
@@ -449,31 +449,8 @@ window.AppMain = (function () {
       shellMounted = false;
       lastRenderedTab = null;
       lastViewHtml = null;
-      rootEl.innerHTML =
-        '<div class="offshift-wrap">' +
-        '<div class="card offshift-card">' +
-        '<div class="brand-mark">' + ic('clock', 'icon-lg') + '</div>' +
-        '<h2 style="margin:0;font-size:18px">Bạn đang ngoài ca trực</h2>' +
-        '<p class="muted" style="margin:0">Tài khoản <strong>' + esc(user.name) + '</strong> hiện chưa được phân công vào ca đang hoạt động.</p>' +
-        '<div class="row-gap">' +
-        '<button type="button" class="btn btn-primary" id="off-check">' + ic('refresh') + ' Kiểm tra lại</button>' +
-        '<button type="button" class="btn btn-secondary" id="off-staff-kpi">' + ic('users') + ' Nhân sự & KPI</button>' +
-        '<button type="button" class="btn btn-secondary" id="off-bxh">' + ic('trophy') + ' Bảng xếp hạng</button>' +
-        '<button type="button" class="btn btn-secondary" id="off-logout">' + ic('logout') + ' Đăng xuất</button>' +
-        '</div>' +
-        '</div>' +
-        '</div>';
-
-      rootEl.querySelector('#off-check').addEventListener('click', render);
-      rootEl.querySelector('#off-staff-kpi').addEventListener('click', function () {
-        window.AppStore.setTab('staff_kpi');
-      });
-      rootEl.querySelector('#off-bxh').addEventListener('click', function () {
-        window.AppStore.setTab('leaderboard');
-      });
-      rootEl.querySelector('#off-logout').addEventListener('click', function () {
-        window.AppStore.logout();
-      });
+      rootEl.innerHTML = window.AppViews.OffShift.render(user);
+      window.AppViews.OffShift.bind(rootEl, render);
       return;
     }
 
@@ -506,7 +483,7 @@ window.AppMain = (function () {
     var roleKey = isAdmin ? 'admin' : shiftRole;
     var shift = window.AppStore.getActiveShift();
     var syncInfo = window.AppStore.getSyncStatus();
-    var syncCls = syncInfo.status === 'synced' ? 'pill-live' : syncInfo.status === 'error' ? 'pill-error' : 'pill-wait';
+    var syncCls = syncInfo.status === 'synced' ? 'sync-live' : syncInfo.status === 'error' ? 'sync-error' : 'sync-wait';
     var syncShortLabel = syncInfo.status === 'synced' ? 'Realtime' : syncInfo.status === 'error' ? 'Mất kết nối' : 'Đang đồng bộ';
 
     // Patch shell chrome in-place (zero flicker on sidebar & topbar)
@@ -540,8 +517,9 @@ window.AppMain = (function () {
     setText('#topbar-sub', activeNavObj.sub || '');
 
     var syncBtn = rootEl.querySelector('#manual-sync-btn');
-    syncBtn.className = 'pill ' + syncCls + ' topbar-sync-btn';
+    syncBtn.className = 'topbar-sync-btn ' + syncCls;
     syncBtn.title = syncInfo.detail + ' · Bấm để đồng bộ ngay';
+    syncBtn.setAttribute('aria-label', syncShortLabel + ' · ' + syncBtn.title);
     var syncHtml = '<span class="status-dot"></span><span class="topbar-sync-label">' + esc(syncShortLabel) + '</span>';
     if (syncBtn.innerHTML !== syncHtml) syncBtn.innerHTML = syncHtml;
 

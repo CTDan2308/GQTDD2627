@@ -36,7 +36,8 @@ window.AppViews.Orders = (function () {
   var schedOpen = false; // đã bấm "Hẹn giờ…" nhưng chưa chọn giờ
   var sheetOpen = false; // giỏ hàng dạng khay trượt trên điện thoại
   var mobilePane = null; // 'new' | 'queue'; null = theo vai
-  var moreOpen = false;
+  var custOpen = false; // khối khách trên điện thoại: thu gọn thành 1 dòng tóm tắt
+  var comboOpen = false;
   var modalKey = '';
   var modalOpenedAt = 0;
   var scrollMem = {};
@@ -186,12 +187,14 @@ window.AppViews.Orders = (function () {
     draft = emptyDraft(user ? user.id : '');
     schedOpen = false;
     sheetOpen = false;
-    moreOpen = false;
+    custOpen = false;
     ensureDraftDefaults();
   }
 
+  // Mọi ô cần sửa khi bấm "Tạo đơn" đều nằm trong khối khách → mở khối trước khi focus.
   function focusField(id) {
     sheetOpen = false;
+    custOpen = true;
     window.AppMain.render();
     var el = document.getElementById(id);
     if (el) el.focus();
@@ -347,6 +350,25 @@ window.AppViews.Orders = (function () {
 
   // ── Khối khách hàng ──────────────────────────────────────────────
 
+  // Dòng tóm tắt khi khối khách thu gọn (điện thoại).
+  function custSummary() {
+    var esc = window.AppUtils.esc;
+    var isShip = draft.orderType === 'ship';
+    var name = draft.customerName.trim();
+    var parts = [name, isShip ? 'Giao tận nơi' : 'Lấy tại quầy'];
+    if (isShip) {
+      var zone = window.AppStore.getState().shipZones.find(function (z) {
+        return Number(z.fee) === Number(draft.shipFee);
+      });
+      parts.push(draft.address.trim(), zone ? zone.label : '');
+      parts.push(draft.scheduledDate || draft.scheduledTime ? 'Hẹn ' + schedShort(draft.scheduledDate, draft.scheduledTime) : 'Giao ngay');
+    } else {
+      parts.push(draft.pickupPoint);
+    }
+    var text = esc(parts.filter(Boolean).join(' · '));
+    return name ? text : '<span class="od-muted">Chưa nhập khách</span> · ' + text;
+  }
+
   function renderCustomer() {
     var state = window.AppStore.getState();
     var utils = window.AppUtils;
@@ -386,7 +408,7 @@ window.AppViews.Orders = (function () {
       var pkNames = pickupNames();
       shipRows =
         (pkNames.length > 1
-          ? '<div class="od-chiprow" aria-label="Lấy hàng tại">' +
+          ? '<div class="od-chiprow chip-scroll" aria-label="Lấy hàng tại">' +
             '<span class="od-chiprow-label">Lấy hàng tại</span>' +
             pkNames
               .map(function (n) {
@@ -396,7 +418,7 @@ window.AppViews.Orders = (function () {
               .join('') +
             '</div>'
           : '') +
-        '<div class="od-chiprow" aria-label="Địa điểm nhanh">' +
+        '<div class="od-chiprow chip-scroll" aria-label="Địa điểm nhanh">' +
         '<span class="od-chiprow-label">Đến nhanh</span>' +
         state.quickLocations
           .map(function (loc) {
@@ -405,11 +427,11 @@ window.AppViews.Orders = (function () {
           .join('') +
         '</div>' +
         '<div class="od-zone-time">' +
-        '<div class="od-chiprow">' +
+        '<div class="od-chiprow chip-scroll">' +
         '<span class="od-chiprow-label">Khoảng cách</span>' +
         zoneChips +
         '</div>' +
-        '<div class="od-chiprow od-timerow">' +
+        '<div class="od-chiprow od-timerow chip-scroll">' +
         '<span class="od-vsep" aria-hidden="true"></span>' +
         '<span class="od-chiprow-label">Thời gian</span>' +
         '<button type="button" class="chip od-chip-time' + (!showSched ? ' active' : '') + '" data-sched-mode="now">Giao ngay</button>' +
@@ -434,9 +456,15 @@ window.AppViews.Orders = (function () {
     }
 
     return (
-      '<section class="card od-cust" aria-label="Thông tin khách">' +
+      '<section class="card od-cust' + (custOpen ? ' is-open' : '') + '" id="od-cust" aria-label="Khách & giao hàng">' +
+      '<button type="button" class="od-cust-sum" id="od-cust-toggle" aria-expanded="' + custOpen + '" aria-controls="od-cust-body">' +
+      '<span class="od-cust-sum-t">Khách &amp; giao hàng</span>' +
+      '<span class="od-cust-sum-l" id="od-cust-line">' + custSummary() + '</span>' +
+      ic('chevRight') +
+      '</button>' +
+      '<div class="od-cust-body" id="od-cust-body">' +
       '<div class="od-cust-row">' +
-      '<div class="seg od-type" role="group" aria-label="Loại đơn">' +
+      '<div class="seg seg-sm od-type" role="group" aria-label="Loại đơn">' +
       '<button type="button" class="' + (isShip ? 'active' : '') + '" data-order-type="ship" aria-pressed="' + isShip + '">' + ic('truck') + 'Giao tận nơi</button>' +
       '<button type="button" class="' + (!isShip ? 'active' : '') + '" data-order-type="pickup" aria-pressed="' + !isShip + '">' + ic('store') + 'Lấy tại quầy</button>' +
       '</div>' +
@@ -445,6 +473,7 @@ window.AppViews.Orders = (function () {
       placeField +
       '</div>' +
       shipRows +
+      '</div>' +
       '</section>'
     );
   }
@@ -506,7 +535,7 @@ window.AppViews.Orders = (function () {
             '<button type="button" data-qty-plus="' + esc(p.id) + '" aria-label="Thêm 1 ' + esc(p.name) + '"' + (inCart.qty >= p.stock ? ' disabled' : '') + '>' + ic('plus') + '</button>' +
             '</div>';
         } else {
-          action = '<button type="button" class="btn od-add" data-add-prod="' + esc(p.id) + '">' + ic('plus') + 'Thêm</button>';
+          action = '<button type="button" class="btn od-add" data-add-prod="' + esc(p.id) + '" aria-label="Thêm ' + esc(p.name) + '">' + ic('plus') + '<span class="od-add-t">Thêm</span></button>';
         }
 
         return (
@@ -530,9 +559,14 @@ window.AppViews.Orders = (function () {
       '<div class="od-prodbar">' +
       '<label class="od-search">' + ic('search') +
       '<input id="cat-search" class="input" type="search" autocomplete="off" placeholder="Tìm món" aria-label="Tìm món" value="' + esc(catalogSearch) + '" /></label>' +
-      '<div class="od-cats" role="group" aria-label="Danh mục">' + catChips + '</div>' +
+      '<div class="od-cats chip-scroll" role="group" aria-label="Danh mục">' + catChips + '</div>' +
       '</div>' +
-      '<div class="od-combo-hints">' + comboHints + '</div>' +
+      '<details class="od-combo-hints" id="od-combos"' + (comboOpen ? ' open' : '') + '>' +
+      '<summary>' + utils.AUTO_COMBO_RULES.length + ' combo đang có' +
+      (comboInfo.combos.length ? ' · <span class="od-green">đã áp ' + comboInfo.combos.length + '</span>' : '') +
+      ' · <span class="od-combo-xem">' + (comboOpen ? 'ẩn' : 'xem') + '</span></summary>' +
+      '<div class="od-combo-list">' + comboHints + '</div>' +
+      '</details>' +
       '<div class="od-prods" id="od-prods">' + cards + '</div>' +
       '<p class="od-empty" id="od-prods-empty"' + (anyVisible ? ' hidden' : '') + '>Không có món phù hợp</p>'
     );
@@ -581,7 +615,7 @@ window.AppViews.Orders = (function () {
             );
           })
           .join('')
-      : '<p class="od-empty od-empty-cart">Chưa có món. Bấm "Thêm" ở lưới món.</p>';
+      : '<p class="od-empty od-empty-cart">Chưa có món. Chọn món ở danh sách món.</p>';
 
     var combos = comboInfo.combos
       .map(function (c) {
@@ -631,6 +665,11 @@ window.AppViews.Orders = (function () {
       (isShip
         ? '<label class="od-opt"><span>Shipper</span><select id="ord-shipper" class="select select-sm">' + shipperOptions(draft.shipperId, 'Chưa phân (chờ phân công)', true) + '</select></label>'
         : '') +
+      // Người tạo · KPI luôn hiện (trước đây nằm trong mục thu gọn, trên điện thoại khó tìm).
+      '<div class="od-people">' +
+      '<label class="od-pf"><span>' + (shiftInfo.hasSchedule ? 'Người tạo · ' + esc(shiftInfo.shift.name) : 'Người tạo') + '</span><select id="ord-creator" class="select select-sm">' + creatorOptions + '</select></label>' +
+      '<label class="od-pf"><span>Người nhận KPI</span><select id="ord-kpi" class="select select-sm">' + kpiOptions + '</select></label>' +
+      '</div>' +
       '<div class="od-pay">' +
       '<button type="button" class="chip od-paid' + (draft.isPaid ? ' on' : '') + '" id="toggle-draft-paid" aria-pressed="' + draft.isPaid + '">' +
       ic('check') + (draft.isPaid ? 'Đã thu VietQR' : 'Chưa thu tiền') +
@@ -638,11 +677,6 @@ window.AppViews.Orders = (function () {
       '<button type="button" class="btn btn-sm btn-secondary" id="preview-draft-qr"' + (total <= 0 ? ' disabled' : '') + '>' + ic('qr') + 'Mã QR</button>' +
       '</div>' +
       '<input id="ord-note" class="input input-sm" placeholder="Ghi chú đơn (tuỳ chọn)" value="' + esc(draft.note) + '" />' +
-      '<details class="od-more" id="od-more"' + (moreOpen ? ' open' : '') + '>' +
-      '<summary>Người tạo ' + esc(staffName(draft.createdBy, true) || '—') + ' · KPI ' + esc(staffName(draft.kpiStaffId, true) || '—') + '</summary>' +
-      '<label class="od-opt"><span>' + (shiftInfo.hasSchedule ? 'Người tạo · ' + esc(shiftInfo.shift.name) : 'Người tạo') + '</span><select id="ord-creator" class="select select-sm">' + creatorOptions + '</select></label>' +
-      '<label class="od-opt"><span>Người nhận KPI</span><select id="ord-kpi" class="select select-sm">' + kpiOptions + '</select></label>' +
-      '</details>' +
       '</div>' +
       '<div class="od-cta">' +
       '<button type="button" class="btn btn-lg btn-primary btn-block" id="submit-order"' + (submitting ? ' disabled' : '') + '>' +
@@ -663,9 +697,13 @@ window.AppViews.Orders = (function () {
     return (
       '<div class="od-sheet-backdrop" id="od-sheet-backdrop"></div>' +
       '<div class="od-bar" id="od-bar">' +
-      '<button type="button" class="od-bar-sum" id="od-bar-open" aria-controls="od-order" aria-expanded="' + sheetOpen + '"' + (totalQty ? '' : ' disabled') + '>' +
+      // Luôn mở được khay (kể cả khi chưa có món) để chỉnh Người tạo/KPI, shipper, ghi chú.
+      '<button type="button" class="od-bar-sum" id="od-bar-open" aria-controls="od-order" aria-expanded="' + sheetOpen + '" aria-label="Xem chi tiết đơn">' +
       ic('cart') +
-      '<span class="od-bar-txt"><span>' + (totalQty ? totalQty + ' món' : 'Chưa có món') + '</span><b class="mono">' + utils.formatVnd(total) + '</b></span>' +
+      '<span class="od-bar-txt">' +
+      '<span class="od-bar-l1"><span>' + (totalQty ? totalQty + ' món' : 'Chưa có món') + ' · </span><b class="mono">' + utils.formatVnd(total) + '</b></span>' +
+      '<span class="od-bar-l2">Chi tiết đơn · KPI ' + window.AppUtils.esc(staffName(draft.kpiStaffId, true) || '—') + '</span>' +
+      '</span>' +
       '</button>' +
       '<button type="button" class="btn btn-primary od-bar-cta" id="submit-order-bar"' + (submitting ? ' disabled' : '') + '>' + (submitting ? 'Đang lưu…' : 'Tạo đơn') + '</button>' +
       '</div>'
@@ -748,34 +786,35 @@ window.AppViews.Orders = (function () {
       var m = minutesToSchedule(o);
       return m !== null && m <= 30;
     });
+    // Một hàng chip duy nhất: các bộ lọc đơn đang xử lý + "Đặt trước" (queueTab).
     var filters = [
       ['all', 'Tất cả', activeOrders.length],
       ['waiting_shipper', 'Chờ shipper', countBy(function (o) { return o.status === 'waiting_shipper'; })],
       ['delivering', 'Đang giao', countBy(function (o) { return o.status === 'delivering' || o.status === 'picked_up'; })],
-      ['counter_ready', 'Tại quầy', countBy(function (o) { return o.status === 'counter_ready'; })]
+      ['counter_ready', 'Tại quầy', countBy(function (o) { return o.status === 'counter_ready'; })],
+      ['scheduled', 'Đặt trước', scheduledOrders.length]
     ];
+    var curFilter = queueTab === 'scheduled' ? 'scheduled' : queueFilter;
 
     return (
       '<section class="card od-queue" aria-label="Hàng chờ">' +
-      '<div class="od-queue-h">' +
-      '<div class="seg od-qtabs" role="group" aria-label="Loại hàng chờ">' +
-      '<button type="button" class="' + (queueTab === 'active' ? 'active' : '') + '" data-qtab="active">Đang xử lý <span class="mono">' + activeOrders.length + '</span></button>' +
-      '<button type="button" class="' + (queueTab === 'scheduled' ? 'active' : '') + '" data-qtab="scheduled">' +
-      (dueSoon ? '<span class="od-dot" aria-label="Có đơn sắp tới giờ hẹn"></span>' : '') +
-      'Đặt trước <span class="mono">' + scheduledOrders.length + '</span></button>' +
+      '<div class="od-qfilters chip-scroll" role="group" aria-label="Lọc hàng chờ">' +
+      filters
+        .map(function (f) {
+          var on = curFilter === f[0];
+          return (
+            '<button type="button" class="chip chip-sm' + (on ? ' active' : '') + '" data-qfilter="' + f[0] + '" aria-pressed="' + on + '">' +
+            (f[0] === 'scheduled' && dueSoon ? '<span class="od-dot" aria-label="Có đơn sắp tới giờ hẹn"></span>' : '') +
+            f[1] + ' ' + f[2] +
+            '</button>'
+          );
+        })
+        .join('') +
       '</div>' +
+      '<div class="od-queue-h">' +
       '<label class="od-search od-search-sm">' + window.AppIcons.icon('search') +
       '<input id="queue-search" class="input input-sm" type="search" autocomplete="off" placeholder="Tìm mã, tên, SĐT" aria-label="Tìm đơn" value="' + esc(queueSearch) + '" /></label>' +
       '</div>' +
-      (queueTab === 'active'
-        ? '<div class="od-qfilters">' +
-          filters
-            .map(function (f) {
-              return '<button type="button" class="chip chip-sm' + (queueFilter === f[0] ? ' active' : '') + '" data-qfilter="' + f[0] + '">' + f[1] + ' ' + f[2] + '</button>';
-            })
-            .join('') +
-          '</div>'
-        : '') +
       '<div class="od-qlist" id="od-qlist">' +
       filtered.map(renderQueueRow).join('') +
       '</div>' +
@@ -1091,10 +1130,24 @@ window.AppViews.Orders = (function () {
     bindSelect('ord-kpi', 'kpiStaffId', true);
     bindSelect('ord-shipper', 'shipperId', true);
 
-    var more = root.querySelector('#od-more');
-    if (more) {
-      more.addEventListener('toggle', function () {
-        moreOpen = more.open;
+    var custToggle = root.querySelector('#od-cust-toggle');
+    if (custToggle) {
+      custToggle.addEventListener('click', function () {
+        custOpen = !custOpen;
+        var sec = root.querySelector('#od-cust');
+        if (sec) sec.classList.toggle('is-open', custOpen);
+        custToggle.setAttribute('aria-expanded', String(custOpen));
+        var line = root.querySelector('#od-cust-line');
+        if (line) line.innerHTML = custSummary(); // ô nhập không vẽ lại khi gõ → cập nhật dòng tóm tắt tại đây
+      });
+    }
+
+    var combos = root.querySelector('#od-combos');
+    if (combos) {
+      combos.addEventListener('toggle', function () {
+        comboOpen = combos.open;
+        var xem = combos.querySelector('.od-combo-xem');
+        if (xem) xem.textContent = comboOpen ? 'ẩn' : 'xem';
       });
     }
 
@@ -1289,15 +1342,11 @@ window.AppViews.Orders = (function () {
     });
 
     // Hàng chờ
-    root.querySelectorAll('[data-qtab]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        queueTab = btn.getAttribute('data-qtab');
-        window.AppMain.render();
-      });
-    });
     root.querySelectorAll('[data-qfilter]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        queueFilter = btn.getAttribute('data-qfilter');
+        var f = btn.getAttribute('data-qfilter');
+        queueTab = f === 'scheduled' ? 'scheduled' : 'active';
+        if (f !== 'scheduled') queueFilter = f;
         window.AppMain.render();
       });
     });

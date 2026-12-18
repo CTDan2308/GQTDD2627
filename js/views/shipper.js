@@ -61,10 +61,10 @@ window.AppViews.Shipper = (function () {
   }
 
   function headMeta(o) {
-    if (o.status === 'scheduled') return { tone: 'violet', icon: 'clock', title: 'Đơn hẹn giờ', sub: 'Lấy hàng trước giờ hẹn' };
-    if (o.status === 'picked_up') return { tone: 'amber', icon: 'truck', title: 'Đang trên đường giao', sub: 'Đã lấy hàng' };
-    if (o.status === 'waiting_shipper') return { tone: 'accent', icon: 'pkg', title: 'Chờ phân công', sub: 'Đơn tạo lúc ' + o.time };
-    return { tone: 'blue', icon: 'pkg', title: 'Đến quầy lấy hàng', sub: 'Đơn tạo lúc ' + o.time };
+    if (o.status === 'scheduled') return { tone: 'violet', title: 'Đơn hẹn giờ', sub: 'Lấy hàng trước giờ hẹn' };
+    if (o.status === 'picked_up') return { tone: 'amber', title: 'Đang trên đường giao', sub: 'Đã lấy hàng' };
+    if (o.status === 'waiting_shipper') return { tone: 'accent', title: 'Chờ phân công', sub: 'Đơn tạo lúc ' + o.time };
+    return { tone: 'blue', title: 'Đến quầy lấy hàng', sub: 'Đơn tạo lúc ' + o.time };
   }
 
   function pickupName(o, state) {
@@ -133,7 +133,7 @@ window.AppViews.Shipper = (function () {
     return (
       '<article class="card sh-focus">' +
       '<div class="sh-fhead tone-' + head.tone + '">' +
-      '<span class="sh-fi">' + ic(head.icon) + '</span>' +
+      '<span class="sh-fdot" aria-hidden="true"></span>' +
       '<div class="sh-fh-t"><b>' + esc(head.title) + '</b><span>' + esc(head.sub) + '</span></div>' +
       '<span class="ticket">' + esc(o.id) + '</span>' +
       '</div>' +
@@ -151,15 +151,15 @@ window.AppViews.Shipper = (function () {
       '<div class="sh-stop is-drop"><span class="sh-dot"></span><div><span class="sh-sl">Giao đến</span><b>' + esc(o.address || 'Chưa có địa chỉ') + '</b></div></div>' +
       '</div>' +
       (o.address
-        ? '<a class="btn btn-blue btn-block sh-maps" href="' + esc(mapsHref(o.address)) + '" target="_blank" rel="noopener">' + ic('send') + 'Mở Google Maps</a>'
+        ? '<a class="btn btn-secondary btn-block sh-maps" href="' + esc(mapsHref(o.address)) + '" target="_blank" rel="noopener">' + ic('send') + 'Mở Google Maps</a>'
         : '') +
       '<ul class="sh-items">' + items + '</ul>' +
       (combos.length
         ? '<div class="sh-combos">' + combos.map(function (c) { return '<span class="badge badge-green">' + c.qty + '× ' + esc(c.name) + '</span>'; }).join('') + '</div>'
         : '') +
       '<div class="sh-money">' +
-      '<div class="is-fee"><span>Phí ship của bạn</span><b class="num">' + utils.formatVnd(o.shipFee) + '</b></div>' +
       '<div><span>Khách trả</span><b class="num">' + utils.formatVnd(total) + '</b></div>' +
+      '<div class="is-fee"><span>Phí ship của bạn</span><b class="num">' + utils.formatVnd(o.shipFee) + '</b></div>' +
       '</div>' +
       (o.isPaid
         ? '<div class="sh-paid">' + ic('check') + 'Đã thanh toán</div>'
@@ -349,7 +349,6 @@ window.AppViews.Shipper = (function () {
     var active = mine.filter(function (o) { return ACTIVE.indexOf(o.status) !== -1; }).sort(byUrgency);
     var doneToday = mine.filter(function (o) { return o.date === today && (o.status === 'completed' || o.status === 'returned'); });
     var completed = doneToday.filter(function (o) { return o.status === 'completed'; });
-    var returnedCount = doneToday.length - completed.length;
     var fee = completed.reduce(function (s, o) { return s + (Number(o.shipFee) || 0); }, 0);
     trackNew(user.id, active);
 
@@ -401,15 +400,9 @@ window.AppViews.Shipper = (function () {
       ic(session.soundOn ? 'volume' : 'volumeMute') + '</button>' +
       '<button type="button" class="sh-ib" data-act="menu" aria-label="Menu">' + ic('menu') + '</button>' +
       '</div>' +
-      '<div class="sh-earn">' +
-      '<div class="sh-earn-l">Phí ship hôm nay</div>' +
-      '<div class="sh-earn-v num">' + utils.formatVnd(fee) + '</div>' +
-      '<div class="sh-tiles">' +
-      '<div><b class="num">' + completed.length + '</b><span>Đã giao</span></div>' +
-      '<div><b class="num">' + returnedCount + '</b><span>Hoàn</span></div>' +
-      '<div><b class="num">' + active.length + '</b><span>Đang giao</span></div>' +
-      '</div>' +
-      '</div>' +
+      // Một dòng tóm tắt; chi tiết nằm ở tab Thu nhập.
+      '<div class="sh-earn">Hôm nay <b class="sh-earn-v num">' + utils.formatVnd(fee) + '</b>' +
+      ' · <span class="num">' + completed.length + '</span> đã giao · <span class="num">' + active.length + '</span> đang giao</div>' +
       '</header>' +
       '<nav class="sh-tabs" role="tablist">' +
       tabBtn('active', 'Đang giao', active.length) + tabBtn('history', 'Lịch sử', 0) + tabBtn('earn', 'Thu nhập', 0) +
