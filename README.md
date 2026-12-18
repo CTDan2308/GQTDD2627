@@ -1,20 +1,40 @@
 # BaBayBite — Quản lý bán hàng & Giao nhận (GQTDD2627)
 
-Ứng dụng web tĩnh quản lý bán hàng nội bộ (`Trực đơn`), điều phối giao nhận (`Shipper`), ca trực, KPI và báo cáo — triển khai trực tiếp được trên GitHub Pages hoặc mở trực tiếp bằng trình duyệt.
+Ứng dụng web tĩnh quản lý bán hàng nội bộ (`Trực đơn`), điều phối giao nhận (`Shipper`), ca trực, KPI và báo cáo. Chạy trên GitHub Pages, dữ liệu dùng chung qua Supabase (Postgres + Realtime).
 
-## Điểm thay đổi nghiệp vụ chính
-- **Bỏ hoàn toàn role Pha chế:** Không có màn KDS pha chế, không có trạng thái `Đang pha` / `Sẵn sàng`, không có cột phân công pha chế trong lịch ca.
-- **Trực đơn phân công trực tiếp Shipper:** Khi `Trực đơn` tạo đơn giao hàng (hoặc trên thẻ đơn đang xử lý), `Trực đơn` chọn và phân công luôn `Shipper` giao đơn (chuyển thẳng sang cột `Đang giao`); `Shipper` không tự nhận đơn mà chỉ xác nhận `Đã giao hàng và thu tiền` / `Đã giao hàng và chưa thu tiền` cho đơn được phân. Các đơn chưa thu tiền nằm ở mục riêng `Đơn chưa thu tiền` kèm nút xanh `Đã thu`, còn toàn bộ đơn đã hoàn thành tổng hợp ở mục `Đơn đã hoàn thành`.
-- **Chỉ thanh toán qua VietQR / Chuyển khoản:** Bỏ hoàn toàn phương thức `Tiền mặt`, hỗ trợ tạo mã VietQR động theo tổng tiền đơn hàng và đối soát `Đã thu VietQR` / `Chưa thu`.
-- **Đồng bộ Máy tính ↔ Điện thoại & tối ưu giao diện mobile:** Hỗ trợ đồng bộ tự động qua máy chủ LAN cùng Wi-Fi (`/api/state`) hoặc đồng bộ Cloud qua Supabase (cấu hình trong `Cài đặt → VietQR & Đồng bộ PC/ĐT`, có mã QR mở nhanh trên điện thoại).
+## Điểm nghiệp vụ chính
+- **Không có role Pha chế:** không có màn KDS, không có trạng thái `Đang pha` / `Sẵn sàng`.
+- **Trực đơn phân công trực tiếp Shipper.** Shipper chỉ xác nhận `Đã giao hàng và thu tiền` hoặc `Đã giao hàng và chưa thu tiền`. Đơn chưa thu tiền có mục riêng kèm nút `Đã thu`.
+- **Chỉ thanh toán qua VietQR / chuyển khoản.** Mã VietQR được tạo động theo tổng tiền của đơn.
+
+## Kiến trúc dữ liệu (v3)
+- Mỗi loại dữ liệu là một bảng riêng: `orders`, `products`, `staff`, `config`, `logs`. Mọi thay đổi được đẩy tức thì tới mọi máy qua **Supabase Realtime**.
+- **Mã đơn** (`ĐH` + số) do database cấp nên không trùng giữa các máy.
+- **Tồn kho** do trigger trong database tự trừ/hoàn khi tạo, huỷ hoặc xoá đơn.
+- **Đăng nhập như năm ngoái:** mỗi người 1 tài khoản (tên đăng nhập + PIN 4 số) do Admin cấp trong **Cài đặt → Nhân sự**. Đăng nhập 1 lần, máy nhớ phiên cho tới khi bấm Đăng xuất.
+- **Bảo mật:** mỗi tài khoản là 1 user Supabase Auth; PIN được băm, không lưu ở máy khách. Chỉ thành viên **đang hoạt động** mới đọc/ghi được dữ liệu. Khoá tài khoản thì người đó mất quyền ngay. Chỉ Admin được cấp tài khoản, đổi PIN và sửa danh sách nhân sự.
+- **Phân quyền theo ca** (Trưởng ca / Trực đơn / Shipper) chỉ nằm ở giao diện: thành viên biết dùng DevTools vẫn sửa được đơn, sản phẩm, cấu hình.
+
+## Dựng project Supabase mới (làm 1 lần)
+1. Tạo project mới tại https://supabase.com (region **Singapore**).
+2. **SQL Editor:** mở [`supabase/schema.sql`](supabase/schema.sql), đổi PIN `'0000'` của admin ở cuối file, rồi **Run**. Chạy lại file sau mỗi lần cập nhật code vẫn an toàn.
+3. **Authentication → Sign In / Providers → Email:** **tắt "Allow new users to sign up"** (tài khoản chỉ do Admin cấp trong app).
+4. **Settings → API Keys:** copy *Project URL* và *Publishable key*, dán vào đầu [`js/store.js`](js/store.js) (`SUPABASE_URL`, `SUPABASE_KEY`).
+5. Mở app, đăng nhập `admin` + PIN vừa đặt. Vào **Cài đặt** để cấp tài khoản cho từng thành viên (mỗi người 1 PIN riêng, **không dùng ngày sinh**), thêm sản phẩm, tài khoản VietQR và lịch ca.
+
+## Thông báo lên điện thoại (Web Push, tuỳ chọn)
+Báo **đơn mới** cho Trưởng ca + Trực đơn đang trong ca, **đơn được giao** cho đúng Shipper, và **nhắc trước 30 phút** với đơn có giờ hẹn. Không ai trong ca thì báo Admin.
+1. Deploy Edge Function: `supabase functions deploy push-notify --no-verify-jwt` (code ở [`supabase/functions/push-notify`](supabase/functions/push-notify/index.ts)). Hàm tự tạo khoá VAPID ở lần gọi đầu và cất trong Vault.
+2. **SQL Editor:** mở [`supabase/push.sql`](supabase/push.sql), sửa URL `push_function_url` thành URL project của bạn, rồi **Run**.
+3. Mỗi người bấm **Bật thông báo** trên thanh trên cùng. **iPhone (iOS 16.4+):** phải mở bằng Safari → Chia sẻ → *Thêm vào MH chính*, rồi mở app từ biểu tượng đó mới bật được. Android: dùng Chrome là được.
+4. Đăng xuất thì máy đó thôi nhận thông báo của người vừa thoát; người đăng nhập sau trên cùng máy tự nhận thay.
 
 ## Cấu trúc dự án
-- `index.html`, `styles.css` — Giao diện chính (tinh chỉnh theo [unslop](https://github.com/heydamir/unslop) của [@heydamir](https://x.com/heydamir), CC BY 4.0).
-- `js/icons.js`, `js/utils.js`, `js/data.js`, `js/store.js` — Bộ icon SVG đồng nhất, hàm tiện ích/VietQR, dữ liệu mẫu và lưu trữ `localStorage` đồng bộ đa tab qua `BroadcastChannel`.
-- `js/views/*`, `js/app.js` — Các màn hình `Đăng nhập`, `Tổng quan`, `Trực đơn`, `Giao hàng`, `Nhân sự & KPI`, `Báo cáo`, `Bảng xếp hạng`, `Cài đặt`.
-
-## Tài khoản mẫu để kiểm thử nhanh
-- **Admin:** `thao` · PIN `1234`
-- **Trực đơn:** `khanh` · PIN `1111`
-- **Shipper:** `minh` · PIN `1111`
-- **Trưởng ca:** `an` · PIN `1111`
+- `index.html`, `styles.css`: giao diện (tinh chỉnh theo [unslop](https://github.com/heydamir/unslop) của [@heydamir](https://x.com/heydamir), CC BY 4.0).
+- `js/vendor/supabase-*.js`: thư viện supabase-js ghim cố định phiên bản, không tải từ CDN để tránh app trắng màn hình khi CDN đổi bản.
+- `js/store.js`: tải dữ liệu, ghi theo từng dòng, nhận realtime, đăng nhập.
+- `js/data.js`: cấu hình mặc định (ca, phí ship, điểm lấy hàng…).
+- `js/views/*`, `js/app.js`: các màn hình.
+- `supabase/schema.sql`: bảng, trigger tồn kho, RPC đăng nhập PIN, RLS, realtime.
+- `supabase/push.sql`, `supabase/functions/push-notify`, `sw.js`, `js/push.js`, `manifest.webmanifest`: thông báo lên điện thoại.
+- `tests/store.test.mjs`: kiểm tra logic `store.js` với Supabase giả. Chạy bằng `node tests/store.test.mjs`.

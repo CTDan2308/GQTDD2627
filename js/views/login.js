@@ -1,9 +1,11 @@
 window.AppViews = window.AppViews || {};
 
 window.AppViews.Login = (function () {
-  var username = '';
+  var LAST_USER_KEY = 'gqtdd_last_username';
+  var username = localStorage.getItem(LAST_USER_KEY) || '';
   var pin = '';
   var errorMsg = '';
+  var busy = false;
 
   function tryLogin() {
     if (!username.trim()) {
@@ -11,15 +13,50 @@ window.AppViews.Login = (function () {
       window.AppMain.render();
       return;
     }
-    var user = window.AppStore.login(username, pin);
-    if (!user) {
-      errorMsg = 'Tên đăng nhập hoặc mã PIN không đúng';
-      pin = '';
-      window.AppMain.render();
-      return;
-    }
-    errorMsg = '';
-    pin = '';
+    if (busy) return;
+    busy = true;
+    window.AppStore.login(username, pin)
+      .then(function (user) {
+        errorMsg = user ? '' : 'Sai tên đăng nhập hoặc PIN, hoặc tài khoản đã ngừng hoạt động';
+        if (user) localStorage.setItem(LAST_USER_KEY, username.trim());
+      })
+      .catch(function (err) {
+        errorMsg = 'Không kết nối được máy chủ: ' + (err.message || err);
+      })
+      .then(function () {
+        busy = false;
+        pin = '';
+        window.AppMain.render();
+      });
+  }
+
+  function renderShell(state, bodyHtml) {
+    var esc = window.AppUtils.esc;
+    var ic = window.AppIcons.icon;
+    return (
+      '<div class="login-page">' +
+      '<div class="login-card">' +
+      '<div class="login-brand">' +
+      '<div class="brand-mark">' + ic('cart', 'icon-lg') + '</div>' +
+      '<h1 class="login-title">' + esc(state.brandName) + '</h1>' +
+      '<p class="login-sub">Phiên bản ' + esc(state.version) + '</p>' +
+      '</div>' +
+      bodyHtml +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderLoading(state) {
+    var esc = window.AppUtils.esc;
+    var info = window.AppStore.getSyncStatus();
+    var failed = info.status === 'error';
+    return renderShell(state,
+      '<div style="display:flex;flex-direction:column;gap:12px;text-align:center">' +
+      '<p class="muted" style="margin:0">' + (failed ? esc(info.label) + ': ' + esc(info.detail) : 'Đang tải dữ liệu…') + '</p>' +
+      (failed ? '<button type="button" class="btn btn-primary" id="retry-load">Thử lại</button>' : '') +
+      '</div>'
+    );
   }
 
   function appendDigit(d) {
@@ -36,6 +73,7 @@ window.AppViews.Login = (function () {
     var state = window.AppStore.getState();
     var esc = window.AppUtils.esc;
     var ic = window.AppIcons.icon;
+    if (window.AppStore.isSignedIn() && !window.AppStore.isReady()) return renderLoading(state);
 
     var boxes = [0, 1, 2, 3]
       .map(function (i) {
@@ -84,21 +122,20 @@ window.AppViews.Login = (function () {
       '<p class="muted" style="margin:16px 0 0;font-size:12px;text-align:center">' +
       'Mỗi thành viên có 1 mã PIN riêng do quản trị cấp. Quên PIN liên hệ Trưởng ca hoặc Admin.' +
       '</p>' +
-      '<div class="demo-accounts">' +
-      '<div class="demo-accounts-title">Đăng nhập nhanh tài khoản mẫu</div>' +
-      '<div class="demo-accounts-row">' +
-      '<button type="button" class="chip chip-sm" data-demo-user="thao" data-demo-pin="1234">Admin (thao · 1234)</button>' +
-      '<button type="button" class="chip chip-sm" data-demo-user="khanh" data-demo-pin="1111">Trực đơn (khanh · 1111)</button>' +
-      '<button type="button" class="chip chip-sm" data-demo-user="minh" data-demo-pin="1111">Shipper (minh · 1111)</button>' +
-      '<button type="button" class="chip chip-sm" data-demo-user="an" data-demo-pin="1111">Trưởng ca (an · 1111)</button>' +
-      '</div>' +
-      '</div>' +
       '</div>' +
       '</div>'
     );
   }
 
   function bind(root) {
+    var retry = root.querySelector('#retry-load');
+    if (retry) {
+      retry.addEventListener('click', function () {
+        window.AppStore.syncNow();
+      });
+      return;
+    }
+
     var input = root.querySelector('#login-username');
     if (input) {
       input.addEventListener('input', function (e) {
@@ -129,13 +166,6 @@ window.AppViews.Login = (function () {
       });
     });
 
-    root.querySelectorAll('[data-demo-user]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        username = btn.getAttribute('data-demo-user');
-        pin = btn.getAttribute('data-demo-pin');
-        tryLogin();
-      });
-    });
   }
 
   return { render: render, bind: bind };

@@ -53,45 +53,25 @@ window.AppMain = (function () {
     var esc = utils.esc;
     var ic = window.AppIcons.icon;
 
-    if (qrModal.mode === 'sync') {
-      var shareUrl = qrModal.url || window.AppStore.getShareSyncUrl();
-      var qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=' + encodeURIComponent(shareUrl);
-      modalRoot.innerHTML =
-        '<div class="modal-backdrop" id="qr-modal">' +
-        '<div class="modal-card" style="max-width:440px;text-align:center">' +
-        '<div class="modal-head">' +
-        '<h3 class="modal-title">' + esc(qrModal.title || 'Kết nối điện thoại') + '</h3>' +
-        '<button type="button" class="btn btn-sm btn-ghost" id="close-qr">' + ic('x') + '</button>' +
-        '</div>' +
-        '<img src="' + esc(qrImg) + '" alt="Mã QR kết nối điện thoại" style="width:240px;max-width:100%;border-radius:12px;border:1px solid var(--border);margin:0 auto 12px;display:block;background:#fff" />' +
-        (qrModal.subtitle ? '<p class="muted" style="font-size:13px;margin:0 0 10px">' + esc(qrModal.subtitle) + '</p>' : '') +
-        '<div style="display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);text-align:left">' +
-        '<input type="text" readonly class="input input-sm mono" id="sync-share-url-input" value="' + esc(shareUrl) + '" />' +
-        '<button type="button" class="btn btn-sm btn-primary" id="copy-sync-share-url" style="width:100%">Sao chép đường dẫn kết nối</button>' +
-        '</div>' +
-        '</div>' +
-        '</div>';
-    } else {
-      var url = utils.buildVietQrUrl(state.settings, qrModal.amount, qrModal.addInfo);
-      modalRoot.innerHTML =
-        '<div class="modal-backdrop" id="qr-modal">' +
-        '<div class="modal-card" style="max-width:420px;text-align:center">' +
-        '<div class="modal-head">' +
-        '<h3 class="modal-title">' + esc(qrModal.title) + '</h3>' +
-        '<button type="button" class="btn btn-sm btn-ghost" id="close-qr">' + ic('x') + '</button>' +
-        '</div>' +
-        (url
-          ? '<img src="' + esc(url) + '" alt="Mã thanh toán VietQR" style="width:260px;max-width:100%;border-radius:12px;border:1px solid var(--border);margin:0 auto 12px;display:block" />'
-          : '<p class="muted">Chưa cấu hình tài khoản ngân hàng trong Cài đặt</p>') +
-        '<div style="display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md)">' +
-        '<div class="mono" style="font-size:20px;font-weight:600;color:var(--accent-hover)">' + utils.formatVnd(qrModal.amount) + '</div>' +
-        '<div style="font-size:13px">' + esc(state.settings.bankId) + ' · <strong class="mono">' + esc(state.settings.accountNo) + '</strong></div>' +
-        '<div class="muted" style="font-size:12px">' + esc(state.settings.accountName) + '</div>' +
-        '<div class="muted" style="font-size:12px">Nội dung: ' + esc(qrModal.addInfo) + '</div>' +
-        '</div>' +
-        '</div>' +
-        '</div>';
-    }
+    var url = utils.buildVietQrUrl(state.settings, qrModal.amount, qrModal.addInfo);
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop" id="qr-modal">' +
+      '<div class="modal-card" style="max-width:420px;text-align:center">' +
+      '<div class="modal-head">' +
+      '<h3 class="modal-title">' + esc(qrModal.title) + '</h3>' +
+      '<button type="button" class="btn btn-sm btn-ghost" id="close-qr">' + ic('x') + '</button>' +
+      '</div>' +
+      (url
+        ? '<img src="' + esc(url) + '" alt="Mã thanh toán VietQR" style="width:260px;max-width:100%;border-radius:12px;border:1px solid var(--border);margin:0 auto 12px;display:block" />'
+        : '<p class="muted">Chưa cấu hình tài khoản ngân hàng trong Cài đặt</p>') +
+      '<div style="display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md)">' +
+      '<div class="mono" style="font-size:20px;font-weight:600;color:var(--accent-hover)">' + utils.formatVnd(qrModal.amount) + '</div>' +
+      '<div style="font-size:13px">' + esc(state.settings.bankId) + ' · <strong class="mono">' + esc(state.settings.accountNo) + '</strong></div>' +
+      '<div class="muted" style="font-size:12px">' + esc(state.settings.accountName) + '</div>' +
+      '<div class="muted" style="font-size:12px">Nội dung: ' + esc(qrModal.addInfo) + '</div>' +
+      '</div>' +
+      '</div>' +
+      '</div>';
 
     var closeQr = modalRoot.querySelector('#close-qr');
     var qrModalEl = modalRoot.querySelector('#qr-modal');
@@ -106,26 +86,6 @@ window.AppMain = (function () {
         if (e.target === qrModalEl) {
           qrModal = null;
           renderQrModalOverlay();
-        }
-      });
-    }
-    var copySyncBtn = modalRoot.querySelector('#copy-sync-share-url');
-    if (copySyncBtn) {
-      copySyncBtn.addEventListener('click', function () {
-        var inp = modalRoot.querySelector('#sync-share-url-input');
-        if (inp) {
-          inp.select();
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(inp.value).then(function () {
-              toast('Đã sao chép đường dẫn kết nối điện thoại');
-            }).catch(function () {
-              document.execCommand('copy');
-              toast('Đã sao chép đường dẫn kết nối điện thoại');
-            });
-          } else {
-            document.execCommand('copy');
-            toast('Đã sao chép đường dẫn kết nối điện thoại');
-          }
         }
       });
     }
@@ -283,7 +243,7 @@ window.AppMain = (function () {
     var notifyBtn = rootEl.querySelector('#toggle-notify');
     if (notifyBtn) {
       notifyBtn.addEventListener('click', function () {
-        window.AppStore.toggleNotify();
+        window.AppPush.toggle();
       });
     }
     var syncBtn = rootEl.querySelector('#manual-sync-btn');
@@ -473,7 +433,9 @@ window.AppMain = (function () {
     soundBtn.innerHTML = ic(session.soundOn ? 'volume' : 'volumeMute') + '<span class="topbar-btn-label"> Âm thanh</span>';
 
     var notifyBtn = rootEl.querySelector('#toggle-notify');
-    notifyBtn.innerHTML = ic('bell') + '<span class="topbar-btn-label">' + (session.notifyOn ? ' Thông báo' : ' Tắt thông báo') + '</span>';
+    notifyBtn.innerHTML = ic('bell') + '<span class="topbar-btn-label">' + window.AppPush.label() + '</span>';
+    notifyBtn.classList.toggle('btn-primary', window.AppPush.isOn());
+    notifyBtn.classList.toggle('btn-secondary', !window.AppPush.isOn());
 
     // Render active view inside #page-content
     var viewHtml = '';
@@ -493,8 +455,17 @@ window.AppMain = (function () {
     var contentEl = rootEl.querySelector('#page-content');
     var activeModalCard = contentEl.querySelector('.modal-card');
     var modalScrollTop = activeModalCard ? activeModalCard.scrollTop : 0;
+    // Giữ chữ đang gõ trong modal (vd. Sửa đơn) khi dữ liệu realtime làm vẽ lại trang.
+    var modalVals = {};
+    contentEl.querySelectorAll('.modal-backdrop input[id], .modal-backdrop select[id], .modal-backdrop textarea[id]').forEach(function (el) {
+      modalVals[el.id] = el.value;
+    });
 
     contentEl.innerHTML = viewHtml;
+    Object.keys(modalVals).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.closest('.modal-backdrop')) el.value = modalVals[id];
+    });
     if (tabChanged) {
       contentEl.classList.remove('page-enter');
       void contentEl.offsetWidth;
@@ -528,6 +499,17 @@ window.AppMain = (function () {
     ensureOverlays();
     window.AppStore.subscribe(render);
     render();
+    // Trang chỉ vẽ lại khi dữ liệu đổi, nên tự cập nhật đồng hồ và vẽ lại khi sang ca mới.
+    var lastShiftId = window.AppStore.getActiveShift().id;
+    setInterval(function () {
+      var clock = rootEl.querySelector('#topbar-clock');
+      if (clock) clock.textContent = window.AppUtils.nowTimeStr() + ' · ' + window.AppUtils.formatDateVi(window.AppUtils.todayIso());
+      var shiftId = window.AppStore.getActiveShift().id;
+      if (shiftId !== lastShiftId) {
+        lastShiftId = shiftId;
+        render();
+      }
+    }, 20000);
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -212,7 +212,9 @@ window.AppViews.Dashboard = (function () {
 
     root.querySelectorAll('[data-dash-del]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        window.AppStore.deleteOrder(btn.getAttribute('data-dash-del'));
+        var id = btn.getAttribute('data-dash-del');
+        if (!window.confirm('Xoá vĩnh viễn đơn ' + id + '? Không khôi phục được.')) return;
+        window.AppStore.deleteOrder(id);
       });
     });
   }
