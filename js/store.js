@@ -909,8 +909,12 @@ window.AppStore = (function () {
       ? state.staff.find(function (s) { return s.id === assignedShipperId; })
       : null;
 
+    var scheduledDate = String(payload.scheduledDate || '').trim();
+    var scheduledTime = String(payload.scheduledTime || '').trim();
+    var hasSchedule = Boolean(scheduledDate || scheduledTime);
+
     var initialStatus = 'waiting_shipper';
-    if (payload.scheduledTime) {
+    if (hasSchedule) {
       initialStatus = 'scheduled';
     } else if (payload.orderType === 'pickup') {
       initialStatus = 'counter_ready';
@@ -929,7 +933,8 @@ window.AppStore = (function () {
       address: payload.address || '',
       pickupPoint: payload.pickupPoint || '',
       shipFee: payload.orderType === 'ship' ? Number(payload.shipFee) || 0 : 0,
-      scheduledTime: payload.scheduledTime || '',
+      scheduledDate: scheduledDate,
+      scheduledTime: scheduledTime,
       status: initialStatus,
       paymentMethod: 'vietqr',
       isPaid: Boolean(payload.isPaid),
@@ -968,13 +973,14 @@ window.AppStore = (function () {
     });
 
     state.orders.unshift(newOrder);
+    var schedLabel = window.AppUtils.formatScheduledLabel(newOrder.scheduledDate, newOrder.scheduledTime);
     var destText =
       initialStatus === 'delivering' && assignedShipper
         ? 'phân công Shipper ' + assignedShipper.name
         : initialStatus === 'waiting_shipper'
           ? 'chờ Trực đơn phân công Shipper'
           : initialStatus === 'scheduled'
-            ? 'lưu vào Đặt trước (' + newOrder.scheduledTime + ')'
+            ? 'lưu vào Đặt trước (' + schedLabel + ')'
             : 'chờ khách nhận tại quầy';
     var comboText = comboInfo.combos.length
       ? ' · Áp ' + comboInfo.combos.map(function (c) { return c.qty + 'x ' + c.name; }).join(', ')

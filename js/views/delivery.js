@@ -101,6 +101,9 @@ window.AppViews.Delivery = (function () {
       '<div><strong>' + esc(o.customerName) + '</strong>' +
       (o.customerPhone ? ' · <span class="mono muted">' + esc(o.customerPhone) + '</span>' : '') + '</div>' +
       '<div class="secondary" style="margin-top:2px">' + ic('mapPin') + ' ' + esc(o.address || 'Chưa có địa chỉ') + '</div>' +
+      (utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime)
+        ? '<div class="badge badge-blue" style="width:fit-content;margin-top:4px">' + ic('clock') + ' Hẹn giao ' + esc(utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime)) + '</div>'
+        : '') +
       '</div>' +
       '<div style="font-size:12px;color:var(--text-secondary)">' + itemsSummary + '</div>' +
       comboBadges +
