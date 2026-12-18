@@ -10,6 +10,7 @@ window.AppViews.Orders = (function () {
     address: '',
     shipFee: 0,
     shipperId: '',
+    scheduledDate: '',
     scheduledTime: '',
     discountType: 'amount',
     discountValue: 0,
@@ -114,6 +115,7 @@ window.AppViews.Orders = (function () {
       address: '',
       shipFee: 0,
       shipperId: '',
+      scheduledDate: '',
       scheduledTime: '',
       discountType: 'amount',
       discountValue: 0,
@@ -225,7 +227,9 @@ window.AppViews.Orders = (function () {
       (o.orderType === 'ship'
         ? '<div class="secondary">' + ic('mapPin') + ' Giao tới: ' + esc(o.address || 'Chưa ghi địa chỉ') + '</div>'
         : '<div class="secondary">' + ic('store') + ' Nhận tại quầy</div>') +
-      (o.scheduledTime ? '<div class="badge badge-blue" style="width:fit-content">Hẹn giao ' + esc(o.scheduledTime) + '</div>' : '') +
+      (utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime)
+        ? '<div class="badge badge-blue" style="width:fit-content">' + ic('clock') + ' Hẹn giao ' + esc(utils.formatScheduledLabel(o.scheduledDate, o.scheduledTime)) + '</div>'
+        : '') +
       (o.note ? '<div class="muted">Ghi chú: ' + esc(o.note) + '</div>' : '') +
       '</div>' +
       '<div style="padding:10px 12px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-md);display:flex;flex-direction:column;gap:4px">' +
@@ -346,14 +350,13 @@ window.AppViews.Orders = (function () {
         : '') +
       '</div>' +
       '<div class="field"><label class="field-label">Địa chỉ giao</label><input id="ed-addr" class="input" value="' + esc(o.address) + '" /></div>' +
-      '<div class="grid-2">' +
       '<div class="field"><label class="field-label">Phí ship (đ)</label><input id="ed-ship" type="number" min="0" step="1000" class="input" value="' + Number(o.shipFee || 0) + '" /></div>' +
-      '<div class="field"><label class="field-label" for="ed-sched">Hẹn giao (HH:MM)</label>' +
+      '<div class="field"><label class="field-label" for="ed-sched-date">Hẹn giao (ngày & giờ)</label>' +
       '<div class="sched-time-row">' +
-      '<input id="ed-sched" type="time" class="input" value="' + esc(o.scheduledTime) + '" />' +
-      '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-ed-sched" title="Xoá giờ hẹn giao"' + (o.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
+      '<div class="sched-input-group"><span class="sched-sub-label">Ngày hẹn</span><input id="ed-sched-date" type="date" class="input" value="' + esc(o.scheduledDate || '') + '" /></div>' +
+      '<div class="sched-input-group"><span class="sched-sub-label">Giờ hẹn</span><input id="ed-sched" type="time" class="input" value="' + esc(o.scheduledTime || '') + '" /></div>' +
+      '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-ed-sched" title="Xoá lịch hẹn giao"' + (o.scheduledDate || o.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
       '</div></div>' +
-      '</div>' +
       '<div class="field"><label class="field-label">Ghi chú đơn</label><textarea id="ed-note" class="textarea">' + esc(o.note) + '</textarea></div>' +
       '<div class="row-gap" style="justify-content:flex-end;margin-top:8px">' +
       '<button type="button" class="btn btn-secondary" id="cancel-edit-order">Đóng</button>' +
@@ -578,8 +581,9 @@ window.AppViews.Orders = (function () {
       counter_ready: activeOrders.filter(function (o) { return o.status === 'counter_ready'; }).length
     };
 
-    var ctaLabel = draft.scheduledTime
-      ? 'Lưu đơn Đặt trước (' + draft.scheduledTime + ')'
+    var draftSchedLabel = utils.formatScheduledLabel(draft.scheduledDate, draft.scheduledTime);
+    var ctaLabel = draftSchedLabel
+      ? 'Lưu đơn Đặt trước (' + draftSchedLabel + ')'
       : draft.orderType === 'ship'
         ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
         : 'Tạo đơn Tại chỗ';
@@ -646,22 +650,29 @@ window.AppViews.Orders = (function () {
             .join('') +
           '</div>' +
           '</div>' +
-          '<div class="grid-2">' +
           '<div class="field">' +
           '<label class="field-label" for="ord-shipper">Phân công Shipper giao ngay</label>' +
           '<select id="ord-shipper" class="select">' + draftShipperOptions + '</select>' +
           '</div>' +
           '<div class="field">' +
-          '<label class="field-label" for="ord-sched">Hẹn giao (tuỳ chọn)</label>' +
+          '<label class="field-label" for="ord-sched-date">Hẹn giao (tuỳ chọn)</label>' +
           '<div class="sched-time-row">' +
+          '<div class="sched-input-group">' +
+          '<span class="sched-sub-label">Ngày hẹn</span>' +
+          '<input id="ord-sched-date" type="date" class="input" value="' + esc(draft.scheduledDate) + '" />' +
+          '</div>' +
+          '<div class="sched-input-group">' +
+          '<span class="sched-sub-label">Giờ hẹn</span>' +
           '<input id="ord-sched" type="time" class="input" value="' + esc(draft.scheduledTime) + '" />' +
-          '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-sched-btn" title="Xoá giờ hẹn giao"' + (draft.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
+          '</div>' +
+          '<button type="button" class="btn btn-sm btn-ghost sched-clear-btn" id="clear-sched-btn" title="Xoá lịch hẹn giao"' + (draft.scheduledDate || draft.scheduledTime ? '' : ' style="display:none"') + '>' + ic('x') + '</button>' +
           '</div>' +
           '<div class="row-gap" style="margin-top:4px">' +
+          '<button type="button" class="chip chip-sm' + (draft.scheduledDate === utils.todayIso() ? ' active' : '') + '" data-quick-sched-date="0">Hôm nay</button>' +
+          '<button type="button" class="chip chip-sm' + (draft.scheduledDate === utils.addDaysIso(utils.todayIso(), 1) ? ' active' : '') + '" data-quick-sched-date="1">Ngày mai</button>' +
           '<button type="button" class="chip chip-sm" data-quick-sched="30">+30 phút</button>' +
           '<button type="button" class="chip chip-sm" data-quick-sched="60">+1 giờ</button>' +
           '<button type="button" class="chip chip-sm" data-quick-sched="120">+2 giờ</button>' +
-          '</div>' +
           '</div>' +
           '</div>' +
           '</div>'
@@ -753,7 +764,7 @@ window.AppViews.Orders = (function () {
       (filteredQueue.length
         ? filteredQueue.map(renderOrderCard).join('')
         : '<div class="card card-pad" style="text-align:center"><p class="muted" style="margin:0">' +
-          (queueTab === 'scheduled' ? 'Chưa có đơn đặt trước theo giờ hẹn' : 'Hiện chưa có đơn hàng đang xử lý') +
+          (queueTab === 'scheduled' ? 'Chưa có đơn đặt trước theo lịch hẹn' : 'Hiện chưa có đơn hàng đang xử lý') +
           '</p></div>') +
       '</div>' +
       '</div>' +
@@ -794,29 +805,51 @@ window.AppViews.Orders = (function () {
         window.AppMain.render();
       });
     }
+    var schedDateEl = root.querySelector('#ord-sched-date');
     var schedEl = root.querySelector('#ord-sched');
     var clearSchedBtn = root.querySelector('#clear-sched-btn');
     var updateSchedUi = function () {
+      var utils = window.AppUtils;
+      var hasSched = Boolean(draft.scheduledDate || draft.scheduledTime);
       if (clearSchedBtn) {
-        clearSchedBtn.style.display = draft.scheduledTime ? '' : 'none';
+        clearSchedBtn.style.display = hasSched ? '' : 'none';
       }
+      var todayStr = utils.todayIso();
+      root.querySelectorAll('[data-quick-sched-date]').forEach(function (chip) {
+        var delta = Number(chip.getAttribute('data-quick-sched-date')) || 0;
+        var targetIso = delta === 0 ? todayStr : utils.addDaysIso(todayStr, delta);
+        chip.classList.toggle('active', draft.scheduledDate === targetIso);
+      });
       var btn = root.querySelector('#submit-order');
       if (btn) {
-        var total = window.AppUtils.calcOrderTotal(draft);
-        var ctaLabel = draft.scheduledTime
-          ? 'Lưu đơn Đặt trước (' + draft.scheduledTime + ')'
+        var total = utils.calcOrderTotal(draft);
+        var schedLabel = utils.formatScheduledLabel(draft.scheduledDate, draft.scheduledTime);
+        var ctaLabel = schedLabel
+          ? 'Lưu đơn Đặt trước (' + schedLabel + ')'
           : draft.orderType === 'ship'
             ? (draft.shipperId ? 'Tạo đơn & phân Shipper' : 'Tạo đơn giao hàng')
             : 'Tạo đơn Tại chỗ';
         btn.innerHTML =
           window.AppIcons.icon(draft.orderType === 'ship' ? 'truck' : 'check') +
-          ' ' + window.AppUtils.esc(ctaLabel) +
-          (total > 0 ? ' · ' + window.AppUtils.formatVnd(total) : '');
+          ' ' + utils.esc(ctaLabel) +
+          (total > 0 ? ' · ' + utils.formatVnd(total) : '');
       }
     };
+    if (schedDateEl) {
+      var onSchedDateChange = function (e) {
+        draft.scheduledDate = e.target.value || '';
+        updateSchedUi();
+      };
+      schedDateEl.addEventListener('input', onSchedDateChange);
+      schedDateEl.addEventListener('change', onSchedDateChange);
+    }
     if (schedEl) {
       var onSchedChange = function (e) {
         draft.scheduledTime = e.target.value || '';
+        if (draft.scheduledTime && !draft.scheduledDate) {
+          draft.scheduledDate = window.AppUtils.todayIso();
+          if (schedDateEl) schedDateEl.value = draft.scheduledDate;
+        }
         updateSchedUi();
       };
       schedEl.addEventListener('input', onSchedChange);
@@ -824,11 +857,22 @@ window.AppViews.Orders = (function () {
     }
     if (clearSchedBtn) {
       clearSchedBtn.addEventListener('click', function () {
+        draft.scheduledDate = '';
         draft.scheduledTime = '';
+        if (schedDateEl) schedDateEl.value = '';
         if (schedEl) schedEl.value = '';
         updateSchedUi();
       });
     }
+    root.querySelectorAll('[data-quick-sched-date]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var delta = Number(btn.getAttribute('data-quick-sched-date')) || 0;
+        var todayStr = window.AppUtils.todayIso();
+        draft.scheduledDate = delta === 0 ? todayStr : window.AppUtils.addDaysIso(todayStr, delta);
+        if (schedDateEl) schedDateEl.value = draft.scheduledDate;
+        updateSchedUi();
+      });
+    });
     root.querySelectorAll('[data-quick-sched]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var mins = Number(btn.getAttribute('data-quick-sched')) || 30;
@@ -836,6 +880,13 @@ window.AppViews.Orders = (function () {
         var hh = String(dt.getHours()).padStart(2, '0');
         var mm = String(dt.getMinutes()).padStart(2, '0');
         draft.scheduledTime = hh + ':' + mm;
+        if (!draft.scheduledDate) {
+          var y = dt.getFullYear();
+          var mo = String(dt.getMonth() + 1).padStart(2, '0');
+          var da = String(dt.getDate()).padStart(2, '0');
+          draft.scheduledDate = y + '-' + mo + '-' + da;
+          if (schedDateEl) schedDateEl.value = draft.scheduledDate;
+        }
         if (schedEl) schedEl.value = draft.scheduledTime;
         updateSchedUi();
       });
@@ -1040,16 +1091,31 @@ window.AppViews.Orders = (function () {
     if (closeBtn) closeBtn.addEventListener('click', closeEdit);
     if (cancelEditBtn) cancelEditBtn.addEventListener('click', closeEdit);
 
+    var edSchedDateEl = root.querySelector('#ed-sched-date');
     var edSchedEl = root.querySelector('#ed-sched');
     var clearEdSchedBtn = root.querySelector('#clear-ed-sched');
-    if (edSchedEl && clearEdSchedBtn) {
+    if (clearEdSchedBtn && (edSchedDateEl || edSchedEl)) {
       var syncEdSched = function () {
-        clearEdSchedBtn.style.display = edSchedEl.value ? '' : 'none';
+        var hasVal = Boolean((edSchedDateEl && edSchedDateEl.value) || (edSchedEl && edSchedEl.value));
+        clearEdSchedBtn.style.display = hasVal ? '' : 'none';
       };
-      edSchedEl.addEventListener('input', syncEdSched);
-      edSchedEl.addEventListener('change', syncEdSched);
+      if (edSchedDateEl) {
+        edSchedDateEl.addEventListener('input', syncEdSched);
+        edSchedDateEl.addEventListener('change', syncEdSched);
+      }
+      if (edSchedEl) {
+        var onEdTimeChange = function () {
+          if (edSchedEl.value && edSchedDateEl && !edSchedDateEl.value) {
+            edSchedDateEl.value = window.AppUtils.todayIso();
+          }
+          syncEdSched();
+        };
+        edSchedEl.addEventListener('input', onEdTimeChange);
+        edSchedEl.addEventListener('change', onEdTimeChange);
+      }
       clearEdSchedBtn.addEventListener('click', function () {
-        edSchedEl.value = '';
+        if (edSchedDateEl) edSchedDateEl.value = '';
+        if (edSchedEl) edSchedEl.value = '';
         syncEdSched();
       });
     }
@@ -1064,7 +1130,8 @@ window.AppViews.Orders = (function () {
           customerPhone: root.querySelector('#ed-phone').value.trim(),
           address: root.querySelector('#ed-addr').value.trim(),
           shipFee: Math.max(0, Number(root.querySelector('#ed-ship').value) || 0),
-          scheduledTime: root.querySelector('#ed-sched').value.trim(),
+          scheduledDate: edSchedDateEl ? edSchedDateEl.value.trim() : '',
+          scheduledTime: edSchedEl ? edSchedEl.value.trim() : '',
           note: root.querySelector('#ed-note').value.trim()
         };
         if (edCreator && edCreator.value) {
